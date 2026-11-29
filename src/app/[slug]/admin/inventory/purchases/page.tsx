@@ -73,6 +73,30 @@ export default function PurchasesPage() {
   // Expanded PO row for line details
   const [expandedPoId, setExpandedPoId] = useState<string | null>(null);
 
+  // Delete confirmation modal
+  const [deleteTarget, setDeleteTarget] = useState<PurchaseOrder | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await inventoryService.deletePurchase(deleteTarget.id);
+      if (res.success) {
+        toast.success(`Deleted ${deleteTarget.po_number}`);
+        if (expandedPoId === deleteTarget.id) setExpandedPoId(null);
+        setDeleteTarget(null);
+        fetchData();
+      } else {
+        toast.error(res.error || 'Failed to delete purchase order');
+      }
+    } catch {
+      toast.error('Network error deleting purchase order');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const fetchData = async () => {
     setLoading(true);
     try {
@@ -509,27 +533,51 @@ export default function PurchasesPage() {
                           </span>
                         </td>
                         <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setExpandedPoId(isExpanded ? null : po.id);
-                            }}
-                            style={{
-                              background: 'none',
-                              border: 'none',
-                              cursor: 'pointer',
-                              color: '#2563EB',
-                              fontWeight: 600,
-                              fontSize: '12px',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                            }}
-                          >
-                            <span>{isExpanded ? 'Hide' : 'Details'}</span>
-                            {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                          </button>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpandedPoId(isExpanded ? null : po.id);
+                              }}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                cursor: 'pointer',
+                                color: '#2563EB',
+                                fontWeight: 600,
+                                fontSize: '12px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                              }}
+                            >
+                              <span>{isExpanded ? 'Hide' : 'Details'}</span>
+                              {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDeleteTarget(po);
+                              }}
+                              title="Delete Purchase Order"
+                              aria-label="Delete Purchase Order"
+                              style={{
+                                background: '#FEF2F2',
+                                border: '1px solid #FECACA',
+                                padding: '5px',
+                                borderRadius: '6px',
+                                cursor: 'pointer',
+                                color: '#DC2626',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
                         </td>
                       </tr>
 
@@ -875,6 +923,60 @@ export default function PurchasesPage() {
                 </button>
               </div>
             </form>
+      </InventoryModal>
+
+      {/* Delete PO Confirmation Modal */}
+      <InventoryModal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        title="Delete Purchase Order"
+        maxWidth="440px"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <p style={{ margin: 0, fontSize: '13.5px', color: '#475569', lineHeight: 1.5 }}>
+            Are you sure you want to delete <strong style={{ color: '#0F172A' }}>{deleteTarget?.po_number}</strong>? This will reverse the received stock quantities from your inventory and update any unpaid supplier balance.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+              style={{
+                padding: '8px 16px',
+                borderRadius: '8px',
+                border: '1px solid #CBD5E1',
+                backgroundColor: '#FFFFFF',
+                color: '#475569',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: deleting ? 'not-allowed' : 'pointer',
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleConfirmDelete}
+              style={{
+                padding: '8px 18px',
+                borderRadius: '8px',
+                border: 'none',
+                backgroundColor: '#DC2626',
+                color: '#FFFFFF',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: deleting ? 'not-allowed' : 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              {deleting && <Loader2 size={14} className="animate-spin" />}
+              <span>{deleting ? 'Deleting...' : 'Delete'}</span>
+            </button>
+          </div>
+        </div>
       </InventoryModal>
     </AdminContentWrapper>
   );
