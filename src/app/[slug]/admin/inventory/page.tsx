@@ -614,7 +614,9 @@ export default function InventoryDashboardPage() {
                         color: '#FFFFFF',
                       }}
                     >
-                      {b.days_left <= 0
+                      {b.days_left < 0
+                        ? `Expired ${Math.abs(b.days_left)}d ago`
+                        : b.days_left === 0
                         ? 'Expired Today'
                         : b.days_left === 1
                         ? '1 day left'

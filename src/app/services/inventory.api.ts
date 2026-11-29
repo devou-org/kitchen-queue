@@ -157,6 +157,18 @@ class InventoryService {
     }
   }
 
+  async deletePurchase(id: string): Promise<ApiResponse<any>> {
+    try {
+      const res = await fetch(`/api/inventory/purchases/${id}`, {
+        method: 'DELETE',
+        headers: this.getAuthHeaders(),
+      });
+      return await res.json();
+    } catch {
+      return { success: false, error: 'Failed to delete purchase order' };
+    }
+  }
+
   // Suppliers
   async getSuppliers(): Promise<ApiResponse<Supplier[]>> {
     try {
