@@ -77,6 +77,11 @@ export default function RecipesPage() {
   const recipeMap = new Map<string, Recipe>();
   recipes.forEach((r) => recipeMap.set(r.product_id, r));
 
+  const configuredRecipesCount = products.filter((p) => {
+    const recipe = recipeMap.get(p.id);
+    return Boolean(recipe && recipe.items.length > 0);
+  }).length;
+
   const handleOpenConfigure = (product: Product) => {
     setSelectedProduct(product);
     const existing = recipeMap.get(product.id);
@@ -397,7 +402,7 @@ export default function RecipesPage() {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px', fontSize: '13px', color: '#64748B' }}>
           <span>
-            Recipes Configured: <strong style={{ color: '#16A34A' }}>{recipes.length}</strong> / {products.length}
+            Recipes Configured: <strong style={{ color: '#16A34A' }}>{configuredRecipesCount}</strong> / {products.length}
           </span>
         </div>
       </div>
