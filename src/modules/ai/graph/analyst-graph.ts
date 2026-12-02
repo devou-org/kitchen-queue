@@ -16,6 +16,63 @@ export interface PendingToolCall {
   args: Record<string, any>;
 }
 
+const TOOL_USER_LABELS: Record<string, { running: string; completed: string; failed: string }> = {
+  // Sales
+  getSalesSummary: { running: 'Fetching sales summary', completed: 'Fetched sales summary', failed: 'Could not fetch sales summary' },
+  getSalesTrend: { running: 'Analyzing sales trends', completed: 'Analyzed sales trends', failed: 'Could not analyze sales trends' },
+  getHourlySales: { running: 'Checking hourly sales', completed: 'Checked hourly sales', failed: 'Could not check hourly sales' },
+  getTopProducts: { running: 'Finding top-selling items', completed: 'Found top-selling items', failed: 'Could not find top-selling items' },
+  getBottomProducts: { running: 'Finding slowest-moving items', completed: 'Found slowest-moving items', failed: 'Could not find slowest-moving items' },
+  getCategoryPerformance: { running: 'Reviewing category performance', completed: 'Reviewed category performance', failed: 'Could not review category performance' },
+  getAverageOrderValue: { running: 'Calculating average order value', completed: 'Calculated average order value', failed: 'Could not calculate average order value' },
+  getCancellationRate: { running: 'Checking order cancellations', completed: 'Checked order cancellations', failed: 'Could not check order cancellations' },
+  comparePeriods: { running: 'Comparing periods', completed: 'Compared periods', failed: 'Could not compare periods' },
+  // Products & Categories
+  listProducts: { running: 'Looking up menu items', completed: 'Looked up menu items', failed: 'Could not look up menu items' },
+  createProduct: { running: 'Preparing new menu item', completed: 'Prepared new menu item', failed: 'Could not prepare new menu item' },
+  updateProduct: { running: 'Preparing menu item update', completed: 'Prepared menu item update', failed: 'Could not prepare menu item update' },
+  deleteProduct: { running: 'Preparing menu item removal', completed: 'Prepared menu item removal', failed: 'Could not prepare menu item removal' },
+  listCategories: { running: 'Looking up menu categories', completed: 'Looked up menu categories', failed: 'Could not look up menu categories' },
+  createCategory: { running: 'Preparing new category', completed: 'Prepared new category', failed: 'Could not prepare new category' },
+  deleteCategory: { running: 'Preparing category removal', completed: 'Prepared category removal', failed: 'Could not prepare category removal' },
+  // Orders
+  listOrders: { running: 'Checking recent orders', completed: 'Checked recent orders', failed: 'Could not check recent orders' },
+  getOrderStatus: { running: 'Checking order status', completed: 'Checked order status', failed: 'Could not check order status' },
+  // Inventory
+  getInventorySummary: { running: 'Checking inventory levels', completed: 'Checked inventory levels', failed: 'Could not check inventory levels' },
+  listLowStockIngredients: { running: 'Checking low-stock ingredients', completed: 'Checked low-stock ingredients', failed: 'Could not check low-stock ingredients' },
+  updateIngredientStock: { running: 'Preparing stock update', completed: 'Prepared stock update', failed: 'Could not prepare stock update' },
+  // Finance
+  getFinanceSummary: { running: 'Reviewing financial summary', completed: 'Reviewed financial summary', failed: 'Could not review financial summary' },
+  listFinanceTransactions: { running: 'Checking finance ledger', completed: 'Checked finance ledger', failed: 'Could not check finance ledger' },
+  getTillReconciliation: { running: 'Checking cash till reconciliation', completed: 'Checked cash till reconciliation', failed: 'Could not check cash till reconciliation' },
+  createExpense: { running: 'Preparing expense entry', completed: 'Prepared expense entry', failed: 'Could not prepare expense entry' },
+  deleteExpense: { running: 'Preparing expense removal', completed: 'Prepared expense removal', failed: 'Could not prepare expense removal' },
+  // Tables
+  getTableOccupancy: { running: 'Checking table occupancy', completed: 'Checked table occupancy', failed: 'Could not check table occupancy' },
+  getTableTurnover: { running: 'Analyzing table turnover', completed: 'Analyzed table turnover', failed: 'Could not analyze table turnover' },
+  getAverageTableTurnTime: { running: 'Calculating table turn time', completed: 'Calculated table turn time', failed: 'Could not calculate table turn time' },
+  getTableUtilization: { running: 'Reviewing table utilization', completed: 'Reviewed table utilization', failed: 'Could not review table utilization' },
+  getTableUsageByHour: { running: 'Checking hourly table usage', completed: 'Checked hourly table usage', failed: 'Could not check hourly table usage' },
+  getTablePerformance: { running: 'Reviewing table performance', completed: 'Reviewed table performance', failed: 'Could not review table performance' },
+  getTopTablesByRevenue: { running: 'Finding top-earning tables', completed: 'Found top-earning tables', failed: 'Could not find top-earning tables' },
+  getBottomTablesByRevenue: { running: 'Finding lowest-earning tables', completed: 'Found lowest-earning tables', failed: 'Could not find lowest-earning tables' },
+  getTableCapacityPerformance: { running: 'Checking seating efficiency', completed: 'Checked seating efficiency', failed: 'Could not check seating efficiency' },
+  getRevenuePerTableHour: { running: 'Calculating revenue per table hour', completed: 'Calculated revenue per table hour', failed: 'Could not calculate revenue per table hour' },
+  // Knowledge & External
+  searchRestaurantKnowledge: { running: 'Checking restaurant details', completed: 'Checked restaurant details', failed: 'Could not check restaurant details' },
+  getHolidays: { running: 'Checking upcoming holidays', completed: 'Checked upcoming holidays', failed: 'Could not check upcoming holidays' },
+  getWeather: { running: 'Checking weather forecast', completed: 'Checked weather forecast', failed: 'Could not check weather forecast' },
+};
+
+function getFriendlyToolLabel(name: string, phase: 'running' | 'completed' | 'failed'): string {
+  const entry = TOOL_USER_LABELS[name];
+  if (entry) return entry[phase];
+  if (phase === 'running') return 'Checking restaurant data';
+  if (phase === 'completed') return 'Checked restaurant data';
+  return 'Could not retrieve data';
+}
+
 export const AnalystGraphAnnotation = Annotation.Root({
   contents: Annotation<GeminiContent[]>({
     reducer: (_, next) => next,
@@ -174,7 +231,7 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
         const { name, args } = call;
         newSignatures.push(`${name}::${JSON.stringify(args || {})}`);
         const stepId = `tool-${state.iterations}-${idx}-${name}`;
-        ctx.emit({ type: 'step', id: stepId, label: `Running ${name}`, status: 'running' });
+        ctx.emit({ type: 'step', id: stepId, label: getFriendlyToolLabel(name, 'running'), status: 'running' });
 
         try {
           const timeoutPromise = new Promise((_, reject) =>
@@ -201,14 +258,14 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
             ctx.emit({ type: 'confirmation', data: formattedResult });
           }
 
-          ctx.emit({ type: 'step', id: stepId, label: `Completed ${name}`, status: 'completed' });
+          ctx.emit({ type: 'step', id: stepId, label: getFriendlyToolLabel(name, 'completed'), status: 'completed' });
           return { name, args, success: true, result: formattedResult };
         } catch (toolErr: any) {
           const classified = classifyAIError(toolErr);
           ctx.emit({
             type: 'step',
             id: stepId,
-            label: `${name} failed`,
+            label: getFriendlyToolLabel(name, 'failed'),
             status: 'error',
             detail: classified.userMessage,
           });
