@@ -1545,12 +1545,13 @@ export default function AdminSettings() {
             zIndex: 950,
             width: 'calc(100% - 32px)',
             maxWidth: '640px',
-            backgroundColor: '#0F172A',
-            color: '#FFFFFF',
+            backgroundColor: '#FFFFFF',
+            color: '#0F172A',
             borderRadius: '12px',
             padding: '12px 16px',
-            boxShadow: '0 12px 32px rgba(15, 23, 42, 0.28)',
-            border: '1px solid #334155',
+            boxShadow: '0 10px 30px rgba(15, 23, 42, 0.14)',
+            border: '1px solid #E2E8F0',
+            borderLeft: `4px solid ${primaryColor || 'var(--primary, #971345)'}`,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -1561,11 +1562,11 @@ export default function AdminSettings() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 220px' }}>
             <div
               style={{
-                width: '32px',
-                height: '32px',
+                width: '34px',
+                height: '34px',
                 borderRadius: '8px',
-                backgroundColor: 'rgba(245, 158, 11, 0.16)',
-                color: '#FBBF24',
+                backgroundColor: `${primaryColor || '#971345'}14`,
+                color: primaryColor || 'var(--primary, #971345)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -1575,10 +1576,10 @@ export default function AdminSettings() {
               <AlertTriangle size={17} />
             </div>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: '13px', fontWeight: 700, color: '#F8FAFC' }}>
+              <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>
                 You have unsaved changes
               </div>
-              <div style={{ fontSize: '11.5px', color: '#94A3B8' }}>
+              <div style={{ fontSize: '11.5px', color: '#64748B' }}>
                 Apply your changes or discard them before leaving.
               </div>
             </div>
@@ -1593,9 +1594,9 @@ export default function AdminSettings() {
                 height: '34px',
                 padding: '0 12px',
                 borderRadius: '8px',
-                border: '1px solid #475569',
-                backgroundColor: 'transparent',
-                color: '#E2E8F0',
+                border: '1px solid #CBD5E1',
+                backgroundColor: '#F8FAFC',
+                color: '#475569',
                 fontSize: '12.5px',
                 fontWeight: 600,
                 cursor: saving ? 'not-allowed' : 'pointer',
@@ -1617,7 +1618,7 @@ export default function AdminSettings() {
                 padding: '0 14px',
                 borderRadius: '8px',
                 border: 'none',
-                backgroundColor: primaryColor || '#10B981',
+                backgroundColor: primaryColor || 'var(--primary, #971345)',
                 color: '#FFFFFF',
                 fontSize: '12.5px',
                 fontWeight: 700,
