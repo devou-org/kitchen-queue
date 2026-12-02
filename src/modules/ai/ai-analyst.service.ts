@@ -496,7 +496,7 @@ export class AIAnalystService {
 
     // Intent-Based Module Routing + Subscription Filtering
     emit({ type: 'step', id: 'understand', label: 'Understanding your request', status: 'completed' });
-    emit({ type: 'step', id: 'route', label: 'Checking available tools & subscription', status: 'running' });
+    emit({ type: 'step', id: 'route', label: 'Reviewing your restaurant permissions', status: 'running' });
 
     const priorHistory = rawMsgs.slice(0, -1);
     const routingResult = await this.router.resolveModulesWithAI({
@@ -541,9 +541,8 @@ export class AIAnalystService {
     emit({
       type: 'step',
       id: 'route',
-      label: 'Checking available tools & subscription',
+      label: 'Reviewed your restaurant permissions',
       status: 'completed',
-      detail: allowedModules.join(', '),
     });
 
     let finalAnswer = '';
@@ -592,7 +591,7 @@ export class AIAnalystService {
       totalInputTokens = graphResult.totalInputTokens || 0;
       totalOutputTokens = graphResult.totalOutputTokens || 0;
 
-      emit({ type: 'step', id: 'report', label: 'Preparing your report', status: 'running' });
+      emit({ type: 'step', id: 'report', label: 'Preparing your answer', status: 'running' });
 
       // Stream response text progressively
       const words = finalAnswer.split(/(\s+)/);
@@ -607,7 +606,7 @@ export class AIAnalystService {
         emit({ type: 'ui_blocks', blocks: uiBlocks });
       }
 
-      emit({ type: 'step', id: 'report', label: 'Analysis completed', status: 'completed' });
+      emit({ type: 'step', id: 'report', label: 'Response ready', status: 'completed' });
 
       const responseTimeMs = Date.now() - startTime;
       const finalInputTokens = totalInputTokens || estimatedInputTokens;

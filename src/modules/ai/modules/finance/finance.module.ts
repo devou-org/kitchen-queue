@@ -68,6 +68,8 @@ export class FinanceAIModule implements IAIModule {
         const description = args?.description ? String(args.description).trim() : '';
         const referenceNumber = args?.reference_number ? String(args.reference_number).trim() : undefined;
 
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
+
         const pending = await AIConfirmationService.createPendingAction({
           restaurantId,
           userId,
@@ -82,7 +84,7 @@ export class FinanceAIModule implements IAIModule {
             description,
             transactionDate,
             referenceNumber,
-            createdBy: userId,
+            createdBy: isUuid ? userId : undefined,
           },
           preview: {
             title: 'Record Expense',
