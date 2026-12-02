@@ -20,6 +20,7 @@ const MODULE_SUBSCRIPTION_REQUIREMENT: Partial<Record<AIModuleName, string>> = {
   tables: 'ONLINE_ORDERING',
   orders: 'ONLINE_ORDERING',
   products: 'DIGITAL_MENU',
+  finance: 'FINANCE_MANAGEMENT',
 };
 
 const TOOL_RBAC_REQUIREMENT: Record<string, string> = {
@@ -44,6 +45,12 @@ const TOOL_RBAC_REQUIREMENT: Record<string, string> = {
   // Orders
   listOrders: 'orders',
   getOrderStatus: 'orders',
+  // Finance
+  getFinanceSummary: 'finance',
+  listFinanceTransactions: 'finance',
+  getTillReconciliation: 'finance',
+  createExpense: 'finance',
+  deleteExpense: 'finance',
   // Inventory
   getInventorySummary: 'inventory',
   listLowStockIngredients: 'inventory',
@@ -69,6 +76,11 @@ const TOOL_SUBSCRIPTION_MODULE: Record<string, string> = {
   getInventorySummary: 'INVENTORY',
   listLowStockIngredients: 'INVENTORY',
   updateIngredientStock: 'INVENTORY',
+  getFinanceSummary: 'FINANCE_MANAGEMENT',
+  listFinanceTransactions: 'FINANCE_MANAGEMENT',
+  getTillReconciliation: 'FINANCE_MANAGEMENT',
+  createExpense: 'FINANCE_MANAGEMENT',
+  deleteExpense: 'FINANCE_MANAGEMENT',
   listOrders: 'ONLINE_ORDERING',
   getOrderStatus: 'ONLINE_ORDERING',
   getTableOccupancy: 'ONLINE_ORDERING',

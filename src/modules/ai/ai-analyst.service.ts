@@ -6,6 +6,7 @@ import { AIModuleRouter } from './router/ai-module.router';
 import { AIAccessControlService } from './security/ai-access-control.service';
 import { classifyAIError } from './errors/ai-error-handler';
 import { buildUIBlocksFromToolCalls, AIUIBlock } from './ui/ai-ui-builder';
+import { createAnalystGraph } from './graph/analyst-graph';
 
 export type AIStreamEvent =
   | { type: 'ack'; message: string; sessionId?: string }
@@ -497,14 +498,30 @@ export class AIAnalystService {
     emit({ type: 'step', id: 'understand', label: 'Understanding your request', status: 'completed' });
     emit({ type: 'step', id: 'route', label: 'Checking available tools & subscription', status: 'running' });
 
-    const routingResult = await this.router.resolveModules(message, historyRes.rows);
+    const priorHistory = rawMsgs.slice(0, -1);
+    const routingResult = await this.router.resolveModulesWithAI({
+      message,
+      history: priorHistory,
+      generateUrl,
+    });
     const { allowed: allowedModules, locked: lockedModules } = AIAccessControlService.filterAuthorizedModules(
       routingResult.selectedModules,
       accessProfile
     );
 
-    const MUTATING_TOOLS = new Set(['createProduct', 'updateProduct', 'deleteProduct', 'createCategory', 'deleteCategory', 'updateIngredientStock']);
-    const hasMutationIntent = /\b(add|create|new|update|change|edit|modify|set|move|rename|delete|remove|deactivate|adjust|restock|increment|decrement|increase|decrease|reduce|raise|lower|replenish|deduct|bump|refill|make)\b/i.test(message);
+    const MUTATING_TOOLS = new Set([
+      'createProduct',
+      'updateProduct',
+      'deleteProduct',
+      'createCategory',
+      'deleteCategory',
+      'updateIngredientStock',
+      'createExpense',
+      'deleteExpense',
+    ]);
+    const hasMutationIntent = routingResult.routedByAI
+      ? Boolean(routingResult.needsMutation)
+      : /\b(add|create|new|update|change|edit|modify|set|move|rename|delete|remove|deactivate|adjust|restock|increment|decrement|increase|decrease|reduce|raise|lower|replenish|deduct|bump|refill|make)\b/i.test(message);
 
     const rawDeclarations = this.registry.getDeclarationsForModules(
       allowedModules.length > 0 ? allowedModules : ['sales']
@@ -529,178 +546,51 @@ export class AIAnalystService {
       detail: allowedModules.join(', '),
     });
 
-    let currentContents = [...contents];
     let finalAnswer = '';
-    const executedToolCalls: Array<{ name: string; args: any; result: any }> = [];
-    const seenToolSignatures = new Set<string>();
-    const pendingConfirmations: any[] = [];
+    let executedToolCalls: Array<{ name: string; args: any; result: any }> = [];
+    let pendingConfirmations: any[] = [];
     let totalOutputTokens = 0;
     let totalInputTokens = 0;
-    let iterations = 0;
-    const maxIterations = 5;
 
     try {
-      while (iterations < maxIterations) {
-        iterations++;
+      const todayDate = new Date().toISOString().split('T')[0];
+      const lockedNote = lockedModules.length > 0
+        ? `\nLocked Subscription Modules (NEVER suggest or call): ${lockedModules.join(', ')}. Explain politely if the user asks for them.`
+        : '';
+      const dynamicSystemInstruction = `${ANALYST_SYSTEM_INSTRUCTION}\n\nCurrent Business Date / Today: ${todayDate}\nSubscription Plan: ${accessProfile.billingTier}${lockedNote}`;
 
-        const todayDate = new Date().toISOString().split('T')[0];
-        const lockedNote = lockedModules.length > 0
-          ? `\nLocked Subscription Modules (NEVER suggest or call): ${lockedModules.join(', ')}. Explain politely if the user asks for them.`
-          : '';
-        const dynamicSystemInstruction = `${ANALYST_SYSTEM_INSTRUCTION}\n\nCurrent Business Date / Today: ${todayDate}\nSubscription Plan: ${accessProfile.billingTier}${lockedNote}`;
+      const analystGraph = createAnalystGraph({
+        restaurantId,
+        userId,
+        sessionId,
+        accessProfile,
+        generateUrl,
+        maxOutputTokens,
+        dynamicTools,
+        dynamicSystemInstruction,
+        systemInstructionBase: ANALYST_SYSTEM_INSTRUCTION,
+        maxIterations: 5,
+        registry: this.registry,
+        emit,
+      });
 
-        const requestBody: any = {
-          contents: currentContents,
-          systemInstruction: { parts: [{ text: dynamicSystemInstruction }] },
-          tools: dynamicTools,
-          generationConfig: { maxOutputTokens, temperature: 0.2 }
-        };
+      const graphResult = await analystGraph.invoke({
+        contents: [...contents],
+        pendingToolCalls: [],
+        executedToolCalls: [],
+        seenToolSignatures: [],
+        pendingConfirmations: [],
+        finalAnswer: '',
+        iterations: 0,
+        totalInputTokens: 0,
+        totalOutputTokens: 0,
+      });
 
-        let response: Response | null = null;
-        let retries = 0;
-        const maxRetries = 3;
-
-        while (retries <= maxRetries) {
-          response = await fetch(generateUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(requestBody)
-          });
-          if (response.ok) break;
-          if ((response.status === 503 || response.status === 429) && retries < maxRetries) {
-            retries++;
-            await new Promise(r => setTimeout(r, 1000 * retries));
-          } else {
-            break;
-          }
-        }
-
-        if (!response || !response.ok) {
-          const errText = response ? await response.text() : 'No response';
-          throw new Error(`Gemini API returned status ${response?.status}: ${errText}`);
-        }
-
-        const resJson = await response.json();
-        const usage = resJson.usageMetadata || {};
-        if (usage.promptTokenCount) totalInputTokens += usage.promptTokenCount;
-        if (usage.candidatesTokenCount) totalOutputTokens += usage.candidatesTokenCount;
-
-        const candidate = resJson.candidates?.[0];
-        const parts = candidate?.content?.parts || [];
-        const functionCallParts = parts.filter((p: any) => p.functionCall);
-
-        if (functionCallParts.length > 0) {
-          // Filter out identical tool calls already executed in previous turns
-          const freshCallParts = functionCallParts.filter((part: any) => {
-            const sig = `${part.functionCall.name}::${JSON.stringify(part.functionCall.args || {})}`;
-            return !seenToolSignatures.has(sig);
-          });
-
-          if (freshCallParts.length === 0) {
-            // Gemini repeated the exact same tool call(s); break and synthesize final answer
-            break;
-          }
-
-          const toolResults = await Promise.all(
-            freshCallParts.map(async (part: any, idx: number) => {
-              const { name, args } = part.functionCall;
-              seenToolSignatures.add(`${name}::${JSON.stringify(args || {})}`);
-              const stepId = `tool-${iterations}-${idx}-${name}`;
-              emit({ type: 'step', id: stepId, label: `Running ${name}`, status: 'running' });
-
-              try {
-                const timeoutPromise = new Promise((_, reject) =>
-                  setTimeout(() => reject(new Error(`Tool ${name} execution timed out`)), 4500)
-                );
-
-                const rawResult = await Promise.race([
-                  this.registry.executeTool(name, args || {}, {
-                    restaurantId,
-                    userId,
-                    sessionId,
-                    accessProfile,
-                  }),
-                  timeoutPromise,
-                ]);
-
-                const formattedResult = (typeof rawResult === 'object' && rawResult !== null && !Array.isArray(rawResult))
-                  ? rawResult
-                  : { result: rawResult };
-
-                if (formattedResult?.confirmation_required) {
-                  pendingConfirmations.push(formattedResult);
-                  emit({ type: 'confirmation', data: formattedResult });
-                }
-
-                emit({ type: 'step', id: stepId, label: `Completed ${name}`, status: 'completed' });
-                return { name, args, success: true, result: formattedResult };
-              } catch (toolErr: any) {
-                const classified = classifyAIError(toolErr);
-                emit({ type: 'step', id: stepId, label: `${name} failed`, status: 'error', detail: classified.userMessage });
-                return {
-                  name,
-                  args,
-                  success: false,
-                  result: { success: false, code: classified.code, error: classified.userMessage },
-                };
-              }
-            })
-          );
-
-          toolResults.forEach(tr => {
-            executedToolCalls.push({ name: tr.name, args: tr.args, result: tr.result });
-          });
-
-          currentContents.push(candidate.content);
-          currentContents.push({
-            role: 'user',
-            parts: toolResults.map(tr => ({
-              functionResponse: {
-                name: tr.name,
-                response: (typeof tr.result === 'object' && tr.result !== null && !Array.isArray(tr.result))
-                  ? tr.result
-                  : { result: tr.result },
-              },
-            })),
-          });
-          continue;
-        }
-
-        finalAnswer = parts.map((p: any) => p.text || '').join('');
-        break;
-      }
-
-      if (!finalAnswer && executedToolCalls.length > 0) {
-        if (pendingConfirmations.length > 0) {
-          finalAnswer = 'Please review and confirm the requested operation below.';
-        } else {
-          try {
-            const synthRes = await fetch(generateUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                contents: [
-                  ...currentContents,
-                  {
-                    role: 'user',
-                    parts: [{ text: 'Provide a concise, direct summary of the tool results above to answer the user.' }],
-                  },
-                ],
-                systemInstruction: { parts: [{ text: ANALYST_SYSTEM_INSTRUCTION }] },
-                generationConfig: { maxOutputTokens, temperature: 0.2 },
-              }),
-            });
-            if (synthRes.ok) {
-              const synthJson = await synthRes.json();
-              const textParts = synthJson.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('');
-              if (textParts) finalAnswer = textParts;
-            }
-          } catch {}
-          if (!finalAnswer) {
-            finalAnswer = 'Completed analysis using verified restaurant data.';
-          }
-        }
-      }
+      finalAnswer = graphResult.finalAnswer || '';
+      executedToolCalls = graphResult.executedToolCalls || [];
+      pendingConfirmations = graphResult.pendingConfirmations || [];
+      totalInputTokens = graphResult.totalInputTokens || 0;
+      totalOutputTokens = graphResult.totalOutputTokens || 0;
 
       emit({ type: 'step', id: 'report', label: 'Preparing your report', status: 'running' });
 

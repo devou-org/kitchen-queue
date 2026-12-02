@@ -202,6 +202,43 @@ export function buildUIBlocksFromToolCalls(
         }
         break;
       }
+
+      case 'getFinanceSummary': {
+        blocks.push({
+          type: 'kpis',
+          title: 'Financial Summary',
+          items: [
+            { label: 'Total Revenue', value: `₹${Number(res.totalRevenue || 0).toLocaleString('en-IN')}`, tone: 'success' },
+            { label: 'Total Expenses', value: `₹${Number(res.totalExpenses || 0).toLocaleString('en-IN')}`, tone: 'warning' },
+            {
+              label: 'Net Profit',
+              value: `₹${Number(res.netProfit || 0).toLocaleString('en-IN')}`,
+              tone: Number(res.netProfit || 0) >= 0 ? 'success' : 'danger',
+            },
+            { label: 'Profit Margin', value: `${Number(res.profitMarginPercent || 0)}%` },
+          ],
+        });
+        break;
+      }
+
+      case 'listFinanceTransactions': {
+        const rows = Array.isArray(res.transactions) ? res.transactions : [];
+        if (rows.length > 0) {
+          blocks.push({
+            type: 'table',
+            title: `Finance Ledger (${rows.length})`,
+            columns: [
+              { key: 'transaction_date', label: 'Date', format: 'text' },
+              { key: 'entry_type', label: 'Type', format: 'badge' },
+              { key: 'category', label: 'Category', format: 'text' },
+              { key: 'payment_method', label: 'Method', format: 'text' },
+              { key: 'amount', label: 'Amount', format: 'currency', align: 'right' },
+            ],
+            rows,
+          });
+        }
+        break;
+      }
     }
   }
 

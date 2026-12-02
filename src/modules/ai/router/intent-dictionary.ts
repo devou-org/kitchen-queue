@@ -25,6 +25,19 @@ export const MODULE_INTENT_RULES: ModuleKeywordRule[] = [
     ]
   },
   {
+    module: 'finance',
+    priority: 10,
+    keywords: [
+      'finance', 'profit', 'net profit', 'margin', 'profit margin', 'expense', 'expenses',
+      'cogs', 'petty cash', 'till', 'reconciliation', 'cash drawer', 'tax liability',
+      'ledger', 'transactions', 'overhead', 'p&l'
+    ],
+    patterns: [
+      /\b(net\s*profit|profit\s*margin|p&l|cogs|petty\s*cash|till\s*reconciliation|tax\s*liability)\b/i,
+      /\b(add|create|record|log|delete|remove|list|show)\b.*\b(expense|expenses|transaction|transactions)\b/i
+    ]
+  },
+  {
     module: 'orders',
     priority: 10,
     keywords: [

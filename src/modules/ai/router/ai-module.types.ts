@@ -8,5 +8,7 @@ export interface ModuleRoutingResult {
   routingDurationMs: number;
   isFallback: boolean;
   contextInherited?: boolean;
+  needsMutation?: boolean;
+  routedByAI?: boolean;
 }
 
