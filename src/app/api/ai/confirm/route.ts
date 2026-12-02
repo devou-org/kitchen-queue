@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { AIAccessControlService } from '@/modules/ai/security/ai-access-control.service';
 import { AIConfirmationService } from '@/modules/ai/security/ai-confirmation.service';
 import { ProductsService } from '@/modules/products/products.service';
+import { FinanceService } from '@/modules/finance/finance.service';
 import { createCategory, deleteCategory } from '@/lib/db';
 import { updateIngredientStock } from '@/modules/inventory/inventory.service';
 import { classifyAIError, AIAgentError } from '@/modules/ai/errors/ai-error-handler';
@@ -68,6 +69,22 @@ export async function POST(request: NextRequest) {
           break;
         case 'updateIngredientStock':
           result = await updateIngredientStock(auth.restaurantId, args.itemId, args.newQuantity);
+          break;
+        case 'createExpense':
+          result = await FinanceService.createExpense({
+            restaurantId: auth.restaurantId,
+            category: args.category,
+            amount: args.amount,
+            taxAmount: args.taxAmount,
+            paymentMethod: args.paymentMethod,
+            description: args.description,
+            transactionDate: args.transactionDate,
+            referenceNumber: args.referenceNumber,
+            createdBy: args.createdBy,
+          });
+          break;
+        case 'deleteExpense':
+          result = await FinanceService.deleteExpense(args.transactionId, auth.restaurantId);
           break;
         default:
           throw new AIAgentError('VALIDATION_ERROR', `Unsupported confirmed tool: ${pending.tool_name}`);

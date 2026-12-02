@@ -11,6 +11,95 @@ export class AIModuleRouter {
   constructor(private registry: AIModuleRegistry) {}
 
   /**
+   * Uses Gemini itself to classify user intent, select relevant module(s),
+   * and decide whether mutating tools are needed based on conversation context.
+   * Falls back to deterministic rule-based routing if the classifier call fails.
+   */
+  async resolveModulesWithAI(params: {
+    message: string;
+    history?: Array<{ role: string; content: string }>;
+    generateUrl: string;
+  }): Promise<ModuleRoutingResult> {
+    const startTime = Date.now();
+    const { message, history = [], generateUrl } = params;
+    const availableModules = this.registry.getAllModuleNames();
+    const moduleCatalog = availableModules
+      .map((name) => {
+        const mod = this.registry.getModule(name);
+        return `- ${name}: ${mod?.description || ''}`;
+      })
+      .join('\n');
+
+    const recentHistory = history
+      .slice(-4)
+      .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.content}`)
+      .join('\n');
+
+    const routerPrompt = `You are an intent router for a restaurant management AI assistant.
+Given the available modules, recent conversation, and the latest user message, decide:
+1. "modules": array of 1 to 3 relevant module names from the allowed list below.
+2. "needsMutation": true ONLY if the user is asking to create, add, update, edit, change, increment, decrement, restock, or delete something (including short follow-up replies providing details for an in-progress create/update/delete request); false for read-only questions/analytics.
+
+Available modules:
+${moduleCatalog}
+
+${recentHistory ? `Recent conversation:\n${recentHistory}\n` : ''}Latest user message: "${message}"
+
+Respond ONLY with JSON: {"modules":["..."],"needsMutation":false}`;
+
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch(generateUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: routerPrompt }] }],
+          generationConfig: {
+            temperature: 0,
+            maxOutputTokens: 150,
+            responseMimeType: 'application/json',
+          },
+        }),
+      }).finally(() => clearTimeout(timeout));
+
+      if (res.ok) {
+        const json = await res.json();
+        const rawText = json.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('').trim();
+        if (rawText) {
+          const parsed = JSON.parse(rawText);
+          const selected = Array.isArray(parsed.modules)
+            ? (parsed.modules.filter((m: any) => availableModules.includes(m)) as AIModuleName[])
+            : [];
+
+          if (selected.length > 0) {
+            const uniqueSelected = Array.from(new Set(selected));
+            const duration = Date.now() - startTime;
+            console.log(
+              `🤖 [AI Intent Router] Routed in ${duration}ms -> Modules: [${uniqueSelected.join(', ')}], needsMutation: ${Boolean(parsed.needsMutation)}`
+            );
+            return {
+              selectedModules: uniqueSelected,
+              primaryModule: uniqueSelected[0],
+              confidence: 0.98,
+              matchedKeywords: ['ai-intent'],
+              routingDurationMs: duration,
+              isFallback: false,
+              needsMutation: Boolean(parsed.needsMutation),
+              routedByAI: true,
+            };
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('⚠️ [AI Intent Router] Falling back to rule-based routing:', err);
+    }
+
+    return this.resolveModules(message, history);
+  }
+
+  /**
    * Identifies and routes a user prompt to the relevant module(s).
    * Runs in sub-10ms using deterministic semantic heuristics, regex tokenization,
    * cross-module compound detection, and conversation history context inheritance.
@@ -71,8 +160,12 @@ export class AIModuleRouter {
       const lastUserMsg = previousUserMsgs[previousUserMsgs.length - 1]?.content;
 
       if (lastUserMsg) {
+        const lastLower = lastUserMsg.toLowerCase();
         for (const rule of MODULE_INTENT_RULES) {
-          if (rule.patterns.some(p => p.test(lastUserMsg))) {
+          if (
+            rule.patterns.some(p => p.test(lastUserMsg)) ||
+            rule.keywords.some(kw => lastLower.includes(kw))
+          ) {
             matchedModules.add(rule.module);
             contextInherited = true;
           }

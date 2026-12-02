@@ -4,6 +4,7 @@ import { TablesAIModule } from '../modules/tables/tables.module';
 import { InventoryAIModule } from '../modules/inventory/inventory.module';
 import { ProductsAIModule } from '../modules/products/products.module';
 import { OrdersAIModule } from '../modules/orders/orders.module';
+import { FinanceAIModule } from '../modules/finance/finance.module';
 import { KnowledgeAIModule } from '../modules/knowledge/knowledge.module';
 import { ExternalAIModule } from '../modules/external/external.module';
 import { AIAccessControlService } from '../security/ai-access-control.service';
@@ -89,6 +90,7 @@ export function createDefaultAIModuleRegistry(): AIModuleRegistry {
     .register(new InventoryAIModule())
     .register(new ProductsAIModule())
     .register(new OrdersAIModule())
+    .register(new FinanceAIModule())
     .register(new KnowledgeAIModule())
     .register(new ExternalAIModule());
 

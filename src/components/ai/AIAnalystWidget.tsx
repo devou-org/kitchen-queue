@@ -65,6 +65,7 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
   const [loadingCredit, setLoadingCredit] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const activeSessionIdRef = useRef<string | null>(activeSessionId);
   useEffect(() => {
     activeSessionIdRef.current = activeSessionId;
@@ -88,6 +89,15 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
       fetchCreditData();
     }
   }, [slugStr, isOpen]);
+
+  useEffect(() => {
+    if (isOpen && !loading) {
+      const timer = setTimeout(() => {
+        inputRef.current?.focus();
+      }, 50);
+      return () => clearTimeout(timer);
+    }
+  }, [isOpen, loading, activeSessionId]);
 
   const fetchCreditData = async () => {
     if (!slugStr) return;
@@ -424,6 +434,15 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
         </button>
       )}
 
+      {/* Subtle Backdrop when enlarged */}
+      {isOpen && (
+        <div
+          className={`ai-panel-backdrop ${isExpanded ? 'visible' : ''}`}
+          onClick={() => isExpanded && setIsExpanded(false)}
+          aria-hidden="true"
+        />
+      )}
+
       {/* Expanded Floating Chat Panel */}
       {isOpen && (
         <div className={`ai-panel-wrap ${isExpanded ? 'expanded' : ''}`}>
@@ -434,12 +453,15 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
             background: '#FFFFFF',
             borderRadius: isExpanded ? '20px' : '24px',
             border: '1px solid #E2E8F0',
-            boxShadow: `0 20px 50px rgba(15, 23, 42, 0.15), 0 10px 20px ${primaryColor}1A`,
+            boxShadow: isExpanded
+              ? `0 28px 70px rgba(15, 23, 42, 0.22), 0 12px 28px ${primaryColor}1F`
+              : `0 20px 50px rgba(15, 23, 42, 0.15), 0 10px 20px ${primaryColor}1A`,
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
-            transition: 'border-radius 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
-            animation: 'slideUp 0.25s ease-out'
+            transition:
+              'border-radius 0.42s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.42s cubic-bezier(0.16, 1, 0.3, 1)',
+            animation: 'slideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1)'
           }}
         >
           {/* Minimal Header */}
@@ -508,7 +530,7 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
           </div>
 
           {/* Messages Body */}
-          <div style={{ flex: 1, padding: '16px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', background: '#F8FAFC' }}>
+          <div style={{ flex: 1, padding: '16px', overflowY: 'auto', overflowX: 'hidden', display: 'flex', flexDirection: 'column', gap: '14px', background: '#F8FAFC' }}>
             {messages.length === 0 && !loading && (
               <div
                 style={{
@@ -625,7 +647,7 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                     )}
                   </div>
 
-                  <div className="selectable-text" style={{ maxWidth: '82%', userSelect: 'text', WebkitUserSelect: 'text' }}>
+                  <div className="selectable-text" style={{ maxWidth: '82%', minWidth: 0, userSelect: 'text', WebkitUserSelect: 'text' }}>
                     <div style={{
                       padding: '8px 12px',
                       borderRadius: isUser ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
@@ -737,6 +759,7 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
             background: '#FFFFFF',
           }}>
             <div
+              onClick={() => inputRef.current?.focus()}
               style={{
                 maxWidth: isExpanded ? '720px' : '100%',
                 margin: '0 auto',
@@ -747,11 +770,13 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '10px',
-                transition: 'border-color 0.15s ease',
+                transition: 'border-color 0.15s ease, max-width 0.38s cubic-bezier(0.16, 1, 0.3, 1)',
               }}
             >
               <input
+                ref={inputRef}
                 type="text"
+                autoFocus
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && !isCreditsExhausted && handleSendMessage()}
@@ -859,28 +884,42 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
         .ai-analyst-hover-btn:hover .ai-analyst-label {
           opacity: 1;
         }
+        .ai-panel-backdrop {
+          position: fixed;
+          inset: 0;
+          z-index: 9998;
+          background: rgba(15, 23, 42, 0.14);
+          backdrop-filter: blur(2px);
+          -webkit-backdrop-filter: blur(2px);
+          opacity: 0;
+          pointer-events: none;
+          transition: opacity 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .ai-panel-backdrop.visible {
+          opacity: 1;
+          pointer-events: auto;
+        }
         .ai-panel-wrap {
           position: fixed;
           bottom: 20px;
           right: 20px;
-          width: 420px;
-          height: 560px;
-          max-width: calc(100vw - 32px);
-          max-height: calc(100vh - 40px);
+          width: min(420px, calc(100vw - 32px));
+          height: min(560px, calc(100vh - 40px));
+          max-width: 100vw;
+          max-height: 100vh;
           z-index: 9999;
           font-family: inherit;
+          transform-origin: bottom right;
           will-change: width, height;
           transition:
-            width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-            height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+            width 0.42s cubic-bezier(0.16, 1, 0.3, 1),
+            height 0.42s cubic-bezier(0.16, 1, 0.3, 1);
         }
         .ai-panel-wrap.expanded {
           bottom: 20px;
           right: 20px;
           width: calc(100vw - 240px);
           height: calc(100vh - 40px);
-          max-width: none;
-          max-height: none;
         }
         body:has(.sidebar.collapsed) .ai-panel-wrap.expanded {
           width: calc(100vw - 108px);
@@ -894,56 +933,7 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
             right: 12px;
             width: calc(100vw - 24px);
             height: calc(100vh - 24px);
-            max-width: none;
-            max-height: none;
           }
-        }
-        .ai-analyst-hover-btn {
-          position: fixed;
-          bottom: 28px;
-          right: 28px;
-          z-index: 9999;
-          display: flex;
-          align-items: center;
-          justify-content: flex-start;
-          width: 46px;
-          height: 46px;
-          padding: 0 13px;
-          border-radius: 28px;
-          background: ${primaryColor};
-          color: #FFFFFF;
-          border: none;
-          cursor: pointer;
-          box-shadow: 0 4px 18px ${primaryColor}4D;
-          overflow: hidden;
-          white-space: nowrap;
-          transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s ease, transform 0.25s ease, opacity 0.25s ease, visibility 0.25s ease;
-          opacity: 1;
-          visibility: visible;
-        }
-        .ai-analyst-hover-btn.ai-hidden-bottom {
-          opacity: 0 !important;
-          visibility: hidden !important;
-          pointer-events: none !important;
-          transform: translateY(20px) scale(0.9) !important;
-        }
-        .ai-analyst-hover-btn:hover {
-          width: 145px;
-          padding: 0 16px;
-          box-shadow: 0 6px 22px ${primaryColor}66;
-          transform: translateY(-2px);
-        }
-        .ai-analyst-label {
-          opacity: 0;
-          font-weight: 700;
-          font-size: 14px;
-          letter-spacing: 0.01em;
-          margin-left: 8px;
-          transition: opacity 0.2s ease 0.08s;
-          pointer-events: none;
-        }
-        .ai-analyst-hover-btn:hover .ai-analyst-label {
-          opacity: 1;
         }
         .ai-panel-wrap {
           position: fixed;
