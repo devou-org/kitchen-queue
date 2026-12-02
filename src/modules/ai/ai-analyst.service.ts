@@ -1,9 +1,20 @@
 import { pool } from '@/lib/db';
 import { AIRepository } from './ai.repository';
 import { AIService, GeminiContent } from './ai.service';
-import { executeAnalystToolCall } from './ai-analyst.tools';
 import { AIModuleRegistry, createDefaultAIModuleRegistry } from './registry/ai-module.registry';
 import { AIModuleRouter } from './router/ai-module.router';
+import { AIAccessControlService } from './security/ai-access-control.service';
+import { classifyAIError } from './errors/ai-error-handler';
+import { buildUIBlocksFromToolCalls, AIUIBlock } from './ui/ai-ui-builder';
+
+export type AIStreamEvent =
+  | { type: 'ack'; message: string; sessionId?: string }
+  | { type: 'step'; id: string; label: string; status: 'running' | 'completed' | 'error'; detail?: string }
+  | { type: 'token'; text: string }
+  | { type: 'ui_blocks'; blocks: AIUIBlock[] }
+  | { type: 'confirmation'; data: any }
+  | { type: 'error'; code: string; message: string }
+  | { type: 'done'; payload: any };
 
 export const ANALYST_REQUEST_TYPE = 'BUSINESS_ANALYST_CHAT';
 
@@ -278,9 +289,9 @@ const ANALYST_TOOLS_DECLARATIONS = [
   }
 ];
 
-const ANALYST_SYSTEM_INSTRUCTION = `You are Qdine AI Business Analyst, an AI-powered restaurant business analyst.
+const ANALYST_SYSTEM_INSTRUCTION = `You are Qdine AI Assistant, an agentic restaurant operations and business analyst assistant.
 
-Your responsibility is to analyze restaurant performance using verified data from sales, orders, table sessions & occupancy, inventory, restaurant knowledge, weather & holidays.
+Your responsibility is to analyze restaurant performance and execute authorized operations (such as listing, creating, updating, or deleting menu products, checking orders, and updating ingredient stock) using the provided tool functions.
 
 Core Rules:
 1. Never invent business data:
@@ -288,7 +299,8 @@ Core Rules:
    If required information is unavailable, clearly state that the data is unavailable.
 
 2. Never directly access the database or write SQL:
-   Strictly use provided tool functions to query restaurant data.
+   Strictly use provided tool functions to query or modify restaurant data.
+   NEVER call mutating tools (createProduct, updateProduct, deleteProduct, updateIngredientStock) for read-only, analytical, or general questions. Only call them when the user explicitly asks to create, add, update, change, rename, or delete a specific item.
 
 3. Table Analytics & Session Rules:
    - Use table analytics tools (getTableOccupancy, getTableTurnover, getAverageTableTurnTime, getTableUtilization, getTableUsageByHour, getTablePerformance, getTopTablesByRevenue, getBottomTablesByRevenue, getTableCapacityPerformance, getRevenuePerTableHour) for queries regarding table performance, turnover, occupancy, seat utilization, and revenue per table hour.
@@ -301,6 +313,7 @@ Core Rules:
    - All tool date parameters default automatically to today's business date. Never call searchRestaurantKnowledge just to look up today's date.
    - Never call searchRestaurantKnowledge unless specifically asked about staff, operating hours, or restaurant settings.
    - Never re-call the same tool function with identical arguments if you have already received its data in Turn 1.
+   - NEVER call fallback or read-only tools (such as listProducts or searchRestaurantKnowledge) when a requested action or tool is unavailable or locked. If you cannot perform a requested action or lack the required tool, immediately and concisely state that you do not have access to perform it.
 
 5. Demand Forecasting, Weather & Holiday Analysis Rules:
    - When estimating prep targets for tomorrow/future dates, calculate baseline sales from past days, then adjust using:
@@ -376,24 +389,59 @@ export class AIAnalystService {
   }
 
   /**
-   * Main entry point to process user chat query with Gemini function calling and tool iteration.
+   * Main entry point to process user chat query (non-streaming wrapper around processChatStream).
    */
   static async processChat(params: {
     restaurantId: string;
+    userId?: string;
+    isAdmin?: boolean;
+    permissions?: string[];
     sessionId?: string;
     message: string;
   }) {
-    const { restaurantId, message } = params;
+    let finalPayload: any = null;
+    await this.processChatStream(params, (ev) => {
+      if (ev.type === 'done') finalPayload = ev.payload;
+    });
+    return finalPayload;
+  }
+
+  /**
+   * Streaming agentic execution pipeline emitting real-time SSE events.
+   */
+  static async processChatStream(
+    params: {
+      restaurantId: string;
+      userId?: string;
+      isAdmin?: boolean;
+      permissions?: string[];
+      sessionId?: string;
+      message: string;
+    },
+    emit: (event: AIStreamEvent) => void
+  ) {
+    const { restaurantId, message, userId = 'admin', isAdmin = true, permissions } = params;
     const startTime = Date.now();
+
+    emit({ type: 'ack', message: 'Understanding your request...' });
+    emit({ type: 'step', id: 'understand', label: 'Understanding your request', status: 'running' });
 
     // Check credits before proceeding
     const credits = await AIRepository.getRestaurantAICredits(restaurantId);
     if (credits.remaining_credits <= 0 || credits.used_credits >= credits.allocated_credits) {
-      throw new Error('Credits used fully. If you want more, buy credits from admin. Credits reset every month.');
+      const msg = 'Credits used fully. If you want more, buy credits from admin. Credits reset every month.';
+      emit({ type: 'step', id: 'understand', label: 'Understanding your request', status: 'error', detail: msg });
+      emit({ type: 'error', code: 'CREDITS_EXHAUSTED', message: msg });
+      throw new Error(msg);
     }
 
-    // 1. Resolve session ID
-    const sessionId = await this.getOrCreateSession(restaurantId, params.sessionId);
+    // 1. Resolve session ID & Access Profile
+    const [sessionId, accessProfile] = await Promise.all([
+      this.getOrCreateSession(restaurantId, params.sessionId),
+      AIAccessControlService.getAccessProfile({ restaurantId, isAdmin, permissions }),
+    ]);
+
+    emit({ type: 'ack', message: 'Analyzing restaurant permissions & modules...', sessionId });
 
     // 2. Save user message to database
     await pool.query(
@@ -402,20 +450,17 @@ export class AIAnalystService {
       [sessionId, restaurantId, message]
     );
 
-    // 3. Fetch global config & max output tokens for BUSINESS_ANALYST_CHAT
     const globalConfig = await AIRepository.getGlobalConfig();
     const model = globalConfig.model || 'gemini-flash-latest';
     const formattedModel = model.startsWith('models/') ? model : `models/${model}`;
     const maxOutputTokens = await AIRepository.getMaxOutputTokens(ANALYST_REQUEST_TYPE, 10000);
 
-    // 4. Fetch global config & max output tokens for BUSINESS_ANALYST_CHAT
     const historyRes = await pool.query(
       `SELECT role, content FROM ai_chat_messages WHERE session_id = $1 ORDER BY created_at DESC LIMIT 8`,
       [sessionId]
     );
 
     let rawMsgs = historyRes.rows.reverse();
-    // Gemini API requirement: first message in contents MUST have role 'user'
     while (rawMsgs.length > 0 && rawMsgs[0].role !== 'user') {
       rawMsgs.shift();
     }
@@ -425,7 +470,6 @@ export class AIAnalystService {
       parts: [{ text: msg.content }]
     }));
 
-    // 5. Fast local token estimation & atomic quota check (saves 1 HTTP request per message)
     const historyCharCount = contents.reduce((acc, c) => acc + (c.parts?.[0]?.text?.length || 0), 0);
     const estimatedInputTokens = Math.ceil((historyCharCount + 4000) / 4);
     const reservation = await AIRepository.atomicCheckAndReserveQuota(estimatedInputTokens);
@@ -436,15 +480,12 @@ export class AIAnalystService {
         `INSERT INTO ai_chat_messages (session_id, restaurant_id, role, content) VALUES ($1, $2, 'model', $3)`,
         [sessionId, restaurantId, errorMsg]
       );
-      return {
-        success: false,
-        sessionId,
-        message: errorMsg,
-        code: 'QUOTA_EXCEEDED'
-      };
+      emit({ type: 'error', code: 'QUOTA_EXCEEDED', message: errorMsg });
+      const payload = { success: false, sessionId, message: errorMsg, code: 'QUOTA_EXCEEDED' };
+      emit({ type: 'done', payload });
+      return payload;
     }
 
-    // 6. Execute Gemini Request with Function Calling loop (up to 5 turns)
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       throw new Error('GEMINI_API_KEY environment variable is not configured.');
@@ -452,16 +493,47 @@ export class AIAnalystService {
 
     const generateUrl = `https://generativelanguage.googleapis.com/v1beta/${formattedModel}:generateContent?key=${apiKey}`;
 
-    // 5.5. Intent-Based Module Routing (Identify relevant module and prune tools)
+    // Intent-Based Module Routing + Subscription Filtering
+    emit({ type: 'step', id: 'understand', label: 'Understanding your request', status: 'completed' });
+    emit({ type: 'step', id: 'route', label: 'Checking available tools & subscription', status: 'running' });
+
     const routingResult = await this.router.resolveModules(message, historyRes.rows);
-    const activeModuleDeclarations = this.registry.getDeclarationsForModules(routingResult.selectedModules);
-    const dynamicTools = activeModuleDeclarations.length > 0
-      ? activeModuleDeclarations
-      : this.registry.getDeclarationsForModules(['sales', 'tables']);
+    const { allowed: allowedModules, locked: lockedModules } = AIAccessControlService.filterAuthorizedModules(
+      routingResult.selectedModules,
+      accessProfile
+    );
+
+    const MUTATING_TOOLS = new Set(['createProduct', 'updateProduct', 'deleteProduct', 'createCategory', 'deleteCategory', 'updateIngredientStock']);
+    const hasMutationIntent = /\b(add|create|new|update|change|edit|modify|set|move|rename|delete|remove|deactivate|adjust|restock|increment|decrement|increase|decrease|reduce|raise|lower|replenish|deduct|bump|refill|make)\b/i.test(message);
+
+    const rawDeclarations = this.registry.getDeclarationsForModules(
+      allowedModules.length > 0 ? allowedModules : ['sales']
+    );
+    const filteredDeclarations = rawDeclarations
+      .map(group => ({
+        functionDeclarations: hasMutationIntent
+          ? group.functionDeclarations
+          : group.functionDeclarations.filter((d: any) => !MUTATING_TOOLS.has(d.name)),
+      }))
+      .filter(group => group.functionDeclarations.length > 0);
+
+    const dynamicTools = filteredDeclarations.length > 0
+      ? filteredDeclarations
+      : this.registry.getDeclarationsForModules(['sales']);
+
+    emit({
+      type: 'step',
+      id: 'route',
+      label: 'Checking available tools & subscription',
+      status: 'completed',
+      detail: allowedModules.join(', '),
+    });
 
     let currentContents = [...contents];
     let finalAnswer = '';
     const executedToolCalls: Array<{ name: string; args: any; result: any }> = [];
+    const seenToolSignatures = new Set<string>();
+    const pendingConfirmations: any[] = [];
     let totalOutputTokens = 0;
     let totalInputTokens = 0;
     let iterations = 0;
@@ -472,18 +544,16 @@ export class AIAnalystService {
         iterations++;
 
         const todayDate = new Date().toISOString().split('T')[0];
-        const dynamicSystemInstruction = `${ANALYST_SYSTEM_INSTRUCTION}\n\nCurrent Business Date / Today: ${todayDate}`;
+        const lockedNote = lockedModules.length > 0
+          ? `\nLocked Subscription Modules (NEVER suggest or call): ${lockedModules.join(', ')}. Explain politely if the user asks for them.`
+          : '';
+        const dynamicSystemInstruction = `${ANALYST_SYSTEM_INSTRUCTION}\n\nCurrent Business Date / Today: ${todayDate}\nSubscription Plan: ${accessProfile.billingTier}${lockedNote}`;
 
         const requestBody: any = {
           contents: currentContents,
-          systemInstruction: {
-            parts: [{ text: dynamicSystemInstruction }]
-          },
+          systemInstruction: { parts: [{ text: dynamicSystemInstruction }] },
           tools: dynamicTools,
-          generationConfig: {
-            maxOutputTokens,
-            temperature: 0.2
-          }
+          generationConfig: { maxOutputTokens, temperature: 0.2 }
         };
 
         let response: Response | null = null;
@@ -496,12 +566,9 @@ export class AIAnalystService {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(requestBody)
           });
-
           if (response.ok) break;
-
           if ((response.status === 503 || response.status === 429) && retries < maxRetries) {
             retries++;
-            console.warn(`Gemini API returned ${response.status}. Retrying attempt ${retries}/${maxRetries}...`);
             await new Promise(r => setTimeout(r, 1000 * retries));
           } else {
             break;
@@ -510,154 +577,152 @@ export class AIAnalystService {
 
         if (!response || !response.ok) {
           const errText = response ? await response.text() : 'No response';
-          console.error('Gemini API Analyst request error:', response?.status, errText);
           throw new Error(`Gemini API returned status ${response?.status}: ${errText}`);
         }
 
         const resJson = await response.json();
         const usage = resJson.usageMetadata || {};
-        console.log('📊 Gemini API usageMetadata:', JSON.stringify(usage, null, 2));
         if (usage.promptTokenCount) totalInputTokens += usage.promptTokenCount;
         if (usage.candidatesTokenCount) totalOutputTokens += usage.candidatesTokenCount;
 
         const candidate = resJson.candidates?.[0];
         const parts = candidate?.content?.parts || [];
-
         const functionCallParts = parts.filter((p: any) => p.functionCall);
 
         if (functionCallParts.length > 0) {
-          const batchStartTime = Date.now();
-          console.log(
-            `⚡ [Qdine Orchestrator] Gemini requested ${functionCallParts.length} concurrent tool call(s):`,
-            functionCallParts.map((p: any) => p.functionCall.name)
-          );
+          // Filter out identical tool calls already executed in previous turns
+          const freshCallParts = functionCallParts.filter((part: any) => {
+            const sig = `${part.functionCall.name}::${JSON.stringify(part.functionCall.args || {})}`;
+            return !seenToolSignatures.has(sig);
+          });
 
-          // Execute all independent tool calls concurrently via Promise.all with 10s timeout protection
+          if (freshCallParts.length === 0) {
+            // Gemini repeated the exact same tool call(s); break and synthesize final answer
+            break;
+          }
+
           const toolResults = await Promise.all(
-            functionCallParts.map(async (part: any) => {
+            freshCallParts.map(async (part: any, idx: number) => {
               const { name, args } = part.functionCall;
-              const toolStartTime = Date.now();
+              seenToolSignatures.add(`${name}::${JSON.stringify(args || {})}`);
+              const stepId = `tool-${iterations}-${idx}-${name}`;
+              emit({ type: 'step', id: stepId, label: `Running ${name}`, status: 'running' });
+
               try {
-               const timeoutPromise = new Promise((_, reject) =>
-                  setTimeout(() => reject(new Error(`Tool ${name} execution timed out`)), 4000)
+                const timeoutPromise = new Promise((_, reject) =>
+                  setTimeout(() => reject(new Error(`Tool ${name} execution timed out`)), 4500)
                 );
 
-                let rawResult: any;
-                try {
-                  rawResult = await Promise.race([
-                    this.registry.executeTool(name, args || {}, { restaurantId }),
-                    timeoutPromise
-                  ]);
-                } catch (registryErr: any) {
-                  // Fallback to direct tool call handler if needed
-                  rawResult = await executeAnalystToolCall(restaurantId, name, args || {});
-                } 
+                const rawResult = await Promise.race([
+                  this.registry.executeTool(name, args || {}, {
+                    restaurantId,
+                    userId,
+                    sessionId,
+                    accessProfile,
+                  }),
+                  timeoutPromise,
+                ]);
 
-                const duration = Date.now() - toolStartTime;
-                console.log(`✅ Tool ${name} completed successfully in ${duration}ms`);
-
-                // Gemini API protobuf specification requires 'functionResponse.response' to be a JSON Object (Struct).
-                // Raw Arrays (e.g. table rows, top product lists) MUST be wrapped in an object like { result: [...] }
                 const formattedResult = (typeof rawResult === 'object' && rawResult !== null && !Array.isArray(rawResult))
                   ? rawResult
                   : { result: rawResult };
 
-                return { name, args, success: true, result: formattedResult, durationMs: duration };
-              } catch (toolErr: any) {
-                const duration = Date.now() - toolStartTime;
-                console.error(`❌ Tool ${name} failed in ${duration}ms:`, toolErr.message);
+                if (formattedResult?.confirmation_required) {
+                  pendingConfirmations.push(formattedResult);
+                  emit({ type: 'confirmation', data: formattedResult });
+                }
 
+                emit({ type: 'step', id: stepId, label: `Completed ${name}`, status: 'completed' });
+                return { name, args, success: true, result: formattedResult };
+              } catch (toolErr: any) {
+                const classified = classifyAIError(toolErr);
+                emit({ type: 'step', id: stepId, label: `${name} failed`, status: 'error', detail: classified.userMessage });
                 return {
                   name,
                   args,
                   success: false,
-                  result: { success: false, error: toolErr.message || 'Tool execution failed' },
-                  error: toolErr.message,
-                  durationMs: duration
+                  result: { success: false, code: classified.code, error: classified.userMessage },
                 };
               }
             })
           );
 
-          const batchDuration = Date.now() - batchStartTime;
-          console.log(`🚀 [Qdine Orchestrator] Concurrently completed ${toolResults.length} tool(s) in ${batchDuration}ms`);
-
-          // Record executed tool calls for chat history & DB persistence
           toolResults.forEach(tr => {
             executedToolCalls.push({ name: tr.name, args: tr.args, result: tr.result });
           });
 
-          // Append Gemini's function call turn to conversation
           currentContents.push(candidate.content);
-
-          // Build single turn containing ALL function response parts for Gemini (must be JSON Object Struct)
-          const functionResponseParts = toolResults.map(tr => {
-            const safeResponse = (typeof tr.result === 'object' && tr.result !== null && !Array.isArray(tr.result))
-              ? tr.result
-              : { result: tr.result };
-
-            return {
-              functionResponse: {
-                name: tr.name,
-                response: safeResponse
-              }
-            };
-          });
-
-          // Append tool response turn to conversation
           currentContents.push({
             role: 'user',
-            parts: functionResponseParts
+            parts: toolResults.map(tr => ({
+              functionResponse: {
+                name: tr.name,
+                response: (typeof tr.result === 'object' && tr.result !== null && !Array.isArray(tr.result))
+                  ? tr.result
+                  : { result: tr.result },
+              },
+            })),
           });
-
-          // Continue loop for next turn
           continue;
         }
 
-        // If no function call, extract text response
-        const textParts = parts.map((p: any) => p.text || '').join('');
-        finalAnswer = textParts;
+        finalAnswer = parts.map((p: any) => p.text || '').join('');
         break;
       }
 
       if (!finalAnswer && executedToolCalls.length > 0) {
-        // If max tool iterations reached without text output, force 1 final synthesis call without tools
-        try {
-          const synthesisReq = {
-            contents: [
-              ...currentContents,
-              {
-                role: 'user',
-                parts: [{ text: 'Based on the tool data retrieved above, provide a direct, concise data summary answering the user question directly. Do not include recommendations or filler text.' }]
-              }
-            ],
-            systemInstruction: { parts: [{ text: ANALYST_SYSTEM_INSTRUCTION }] },
-            generationConfig: { maxOutputTokens, temperature: 0.2 }
-          };
-          const synthRes = await fetch(generateUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(synthesisReq)
-          });
-          if (synthRes.ok) {
-            const synthJson = await synthRes.json();
-            const textParts = synthJson.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('');
-            if (textParts) finalAnswer = textParts;
+        if (pendingConfirmations.length > 0) {
+          finalAnswer = 'Please review and confirm the requested operation below.';
+        } else {
+          try {
+            const synthRes = await fetch(generateUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [
+                  ...currentContents,
+                  {
+                    role: 'user',
+                    parts: [{ text: 'Provide a concise, direct summary of the tool results above to answer the user.' }],
+                  },
+                ],
+                systemInstruction: { parts: [{ text: ANALYST_SYSTEM_INSTRUCTION }] },
+                generationConfig: { maxOutputTokens, temperature: 0.2 },
+              }),
+            });
+            if (synthRes.ok) {
+              const synthJson = await synthRes.json();
+              const textParts = synthJson.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('');
+              if (textParts) finalAnswer = textParts;
+            }
+          } catch {}
+          if (!finalAnswer) {
+            finalAnswer = 'Completed analysis using verified restaurant data.';
           }
-        } catch (e) {
-          console.error('Synthesis fallback error:', e);
-        }
-
-        if (!finalAnswer) {
-          finalAnswer = 'Completed analysis using verified restaurant data.';
         }
       }
+
+      emit({ type: 'step', id: 'report', label: 'Preparing your report', status: 'running' });
+
+      // Stream response text progressively
+      const words = finalAnswer.split(/(\s+)/);
+      const chunkSize = 8;
+      for (let i = 0; i < words.length; i += chunkSize) {
+        emit({ type: 'token', text: words.slice(i, i + chunkSize).join('') });
+      }
+
+      // Build and emit structured UI blocks
+      const uiBlocks = buildUIBlocksFromToolCalls(executedToolCalls);
+      if (uiBlocks.length > 0) {
+        emit({ type: 'ui_blocks', blocks: uiBlocks });
+      }
+
+      emit({ type: 'step', id: 'report', label: 'Analysis completed', status: 'completed' });
 
       const responseTimeMs = Date.now() - startTime;
       const finalInputTokens = totalInputTokens || estimatedInputTokens;
       const totalTokens = finalInputTokens + totalOutputTokens;
 
-      // Save assistant response to DB
       await pool.query(
         `INSERT INTO ai_chat_messages (session_id, restaurant_id, role, content, tool_calls, tool_results, tokens_used)
          VALUES ($1, $2, 'model', $3, $4, $5, $6)`,
@@ -671,7 +736,6 @@ export class AIAnalystService {
         ]
       );
 
-      // Update session timestamp & title if first message
       await pool.query(
         `UPDATE ai_chat_sessions
          SET updated_at = CURRENT_TIMESTAMP,
@@ -680,7 +744,6 @@ export class AIAnalystService {
         [message.substring(0, 50), sessionId]
       );
 
-      // Log request usage in gemini_usage table
       await AIRepository.logRequestUsage({
         restaurantId,
         requestType: ANALYST_REQUEST_TYPE,
@@ -692,17 +755,16 @@ export class AIAnalystService {
         responseTimeMs
       });
 
-      console.log(
-        `⏱️ [Qdine Performance] Message completed in ${responseTimeMs}ms | Modules: [${routingResult.selectedModules.join(', ')}] | Tools: ${executedToolCalls.length}`
-      );
-
-      return {
+      const payload = {
         success: true,
         sessionId,
         message: finalAnswer,
         toolCalls: executedToolCalls,
+        uiBlocks,
+        confirmations: pendingConfirmations,
         routing: {
-          modules: routingResult.selectedModules,
+          modules: allowedModules,
+          lockedModules,
           primaryModule: routingResult.primaryModule,
           confidence: routingResult.confidence,
           routingDurationMs: routingResult.routingDurationMs,
@@ -715,8 +777,11 @@ export class AIAnalystService {
         }
       };
 
+      emit({ type: 'done', payload });
+      return payload;
     } catch (err: any) {
       const responseTimeMs = Date.now() - startTime;
+      const classified = classifyAIError(err);
       console.error('AI Analyst processChat error:', err);
       const finalInputTokens = totalInputTokens || estimatedInputTokens;
 
@@ -728,23 +793,25 @@ export class AIAnalystService {
         outputTokens: 0,
         totalTokens: finalInputTokens,
         status: 'ERROR',
-        errorCode: 'ANALYST_CHAT_EXCEPTION',
+        errorCode: classified.code,
         errorMessage: err.message || 'Chat processing error',
         responseTimeMs
       });
 
-      const fallbackMsg = 'Sorry, an error occurred while processing your request. Please try again.';
       await pool.query(
         `INSERT INTO ai_chat_messages (session_id, restaurant_id, role, content) VALUES ($1, $2, 'model', $3)`,
-        [sessionId, restaurantId, fallbackMsg]
+        [sessionId, restaurantId, classified.userMessage]
       );
 
-      return {
+      emit({ type: 'error', code: classified.code, message: classified.userMessage });
+      const payload = {
         success: false,
         sessionId,
-        message: fallbackMsg,
-        error: err.message
+        message: classified.userMessage,
+        code: classified.code,
       };
+      emit({ type: 'done', payload });
+      return payload;
     }
   }
 }

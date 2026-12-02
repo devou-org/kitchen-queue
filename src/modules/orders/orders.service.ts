@@ -100,4 +100,95 @@ export class OrdersService {
 
     return res.rows[0] || null;
   }
+
+  /**
+   * Lists orders for a restaurant filtered by status and/or business date.
+   */
+  static async listOrders(
+    restaurantId: string,
+    params: { status?: string; date_from?: string; date_to?: string; limit?: number } = {}
+  ) {
+    const values: any[] = [restaurantId];
+    const conditions = ['restaurant_id = $1'];
+
+    if (params.status) {
+      values.push(params.status.trim().toUpperCase());
+      conditions.push(`status = $${values.length}`);
+    }
+    if (params.date_from) {
+      values.push(params.date_from);
+      conditions.push(`business_date >= $${values.length}::date`);
+    }
+    if (params.date_to) {
+      values.push(params.date_to);
+      conditions.push(`business_date <= $${values.length}::date`);
+    }
+
+    const limit = Math.min(Math.max(1, Number(params.limit) || 25), 100);
+    values.push(limit);
+
+    const res = await pool.query(
+      `SELECT id, ticket_number, customer_name, phone, table_number, order_type, status,
+              total_price::numeric, is_paid, payment_method, business_date::text, created_at
+       FROM orders
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY created_at DESC
+       LIMIT $${values.length}`,
+      values
+    );
+
+    return res.rows.map((r) => ({
+      id: r.id,
+      ticket_number: Number(r.ticket_number),
+      customer_name: r.customer_name,
+      table_number: r.table_number,
+      order_type: r.order_type,
+      status: r.status,
+      total_price: Number(r.total_price || 0),
+      is_paid: Boolean(r.is_paid),
+      payment_method: r.payment_method,
+      business_date: r.business_date,
+      created_at: r.created_at,
+    }));
+  }
+
+  /**
+   * Looks up a single order's status by UUID or ticket number.
+   */
+  static async getOrderStatus(restaurantId: string, orderIdOrTicket: string) {
+    const trimmed = String(orderIdOrTicket || '').replace(/^#/, '').trim();
+    if (!trimmed) throw new Error('Order ID or ticket number is required.');
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
+    const res = isUuid
+      ? await pool.query(
+          `SELECT id, ticket_number, customer_name, table_number, order_type, status,
+                  total_price::numeric, is_paid, payment_method, business_date::text, created_at
+           FROM orders WHERE id = $1 AND restaurant_id = $2 LIMIT 1`,
+          [trimmed, restaurantId]
+        )
+      : await pool.query(
+          `SELECT id, ticket_number, customer_name, table_number, order_type, status,
+                  total_price::numeric, is_paid, payment_method, business_date::text, created_at
+           FROM orders WHERE restaurant_id = $1 AND ticket_number = $2
+           ORDER BY created_at DESC LIMIT 1`,
+          [restaurantId, Number(trimmed) || 0]
+        );
+
+    if (res.rows.length === 0) return null;
+    const r = res.rows[0];
+    return {
+      id: r.id,
+      ticket_number: Number(r.ticket_number),
+      customer_name: r.customer_name,
+      table_number: r.table_number,
+      order_type: r.order_type,
+      status: r.status,
+      total_price: Number(r.total_price || 0),
+      is_paid: Boolean(r.is_paid),
+      payment_method: r.payment_method,
+      business_date: r.business_date,
+      created_at: r.created_at,
+    };
+  }
 }

@@ -1,9 +1,21 @@
-export type AIModuleName = 'sales' | 'tables' | 'inventory' | 'knowledge' | 'external';
+import type { RestaurantAccessProfile } from '../security/ai-access-control.service';
+
+export type AIModuleName =
+  | 'sales'
+  | 'tables'
+  | 'inventory'
+  | 'products'
+  | 'orders'
+  | 'knowledge'
+  | 'external';
 
 export interface AIExecutionContext {
   restaurantId: string;
+  userId?: string;
+  sessionId?: string;
   businessDate?: string;
   timezone?: string;
+  accessProfile?: RestaurantAccessProfile;
 }
 
 export interface IAIModule {
@@ -24,4 +36,3 @@ export interface IAIModule {
     context: AIExecutionContext
   ): Promise<any>;
 }
-
