@@ -330,6 +330,7 @@ export default function SuperAdminDashboard() {
                 <RestaurantLogoUploader
                   value={form.logo_url}
                   onChange={url => setForm(f => ({ ...f, logo_url: url }))}
+                  onColorExtracted={color => setForm(f => ({ ...f, primary_color: color }))}
                   restaurantName={form.name}
                   primaryColor={form.primary_color}
                   disabled={saving}

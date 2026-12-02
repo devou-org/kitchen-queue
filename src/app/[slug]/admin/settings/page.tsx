@@ -15,6 +15,7 @@ import { CounterHardwareSettings } from '@/components/CounterHardwareSettings';
 import { PrinterIllustration } from '@/components/ui/PrinterIllustration';
 import { UpdatesAndPatchesCard } from '@/components/modules/settings/UpdatesAndPatchesCard';
 import { RestaurantLogoUploader } from '@/components/modules/settings/RestaurantLogoUploader';
+import { extractPrimaryColorFromUrl } from '@/lib/extract-logo-color';
 
 interface CollapsibleCardProps {
   id: string;
@@ -207,7 +208,16 @@ export default function AdminSettings() {
   const [addressCountry, setAddressCountry] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
   const [primaryColor, setPrimaryColor] = useState('#971345');
+  const [extractingColor, setExtractingColor] = useState(false);
   const [secondaryColor, setSecondaryColor] = useState('#ffffff');
+
+  const applyThemeColor = (color: string) => {
+    setPrimaryColor(color);
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.setProperty('--primary', color);
+      document.documentElement.style.setProperty('--primary-dark', color);
+    }
+  };
   const [menuLayout, setMenuLayout] = useState<'LIST' | 'GRID'>('LIST');
   const [kitchenMode, setKitchenMode] = useState<'KOT' | 'KDS'>('KOT');
   const [menuTitle, setMenuTitle] = useState("Today's Specials");
@@ -712,6 +722,7 @@ export default function AdminSettings() {
                   <RestaurantLogoUploader
                     value={logoUrl}
                     onChange={setLogoUrl}
+                    onColorExtracted={applyThemeColor}
                     restaurantName={name}
                     primaryColor={primaryColor}
                     disabled={saving}
@@ -804,9 +815,48 @@ export default function AdminSettings() {
                 <div style={{ padding: '16px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                   <div>
                     <label style={S.label}>Primary Brand Color</label>
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '6px', maxWidth: '320px' }}>
-                      <input type="color" value={primaryColor} onChange={e => setPrimaryColor(e.target.value)} style={S.colorSwatch} />
-                      <input type="text" value={primaryColor} onChange={e => setPrimaryColor(e.target.value)} maxLength={7} style={S.colorInput} placeholder="#971345" />
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '6px', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', maxWidth: '320px' }}>
+                        <input type="color" value={primaryColor} onChange={e => applyThemeColor(e.target.value)} style={S.colorSwatch} />
+                        <input type="text" value={primaryColor} onChange={e => applyThemeColor(e.target.value)} maxLength={7} style={S.colorInput} placeholder="#971345" />
+                      </div>
+                      {logoUrl && (
+                        <button
+                          type="button"
+                          disabled={extractingColor || saving}
+                          onClick={async () => {
+                            setExtractingColor(true);
+                            try {
+                              const extracted = await extractPrimaryColorFromUrl(logoUrl);
+                              if (extracted) {
+                                applyThemeColor(extracted);
+                                toast.success(`Extracted primary color (${extracted}) from logo!`);
+                              } else {
+                                toast.error('Could not extract color from logo URL.');
+                              }
+                            } finally {
+                              setExtractingColor(false);
+                            }
+                          }}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '8px 12px',
+                            borderRadius: '8px',
+                            border: '1px solid #cbd5e1',
+                            backgroundColor: '#ffffff',
+                            color: '#334155',
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            cursor: extractingColor || saving ? 'not-allowed' : 'pointer',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {extractingColor ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} style={{ color: primaryColor }} />}
+                          Auto-fetch from Logo
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

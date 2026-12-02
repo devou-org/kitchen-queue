@@ -13,10 +13,12 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { imageKitService, MAX_IMAGE_SIZE_LABEL } from '@/app/services/imagekit.service';
+import { extractPrimaryColorFromFile, extractPrimaryColorFromUrl } from '@/lib/extract-logo-color';
 
 interface RestaurantLogoUploaderProps {
   value: string;
   onChange: (url: string) => void;
+  onColorExtracted?: (color: string) => void;
   restaurantName?: string;
   primaryColor?: string;
   disabled?: boolean;
@@ -25,6 +27,7 @@ interface RestaurantLogoUploaderProps {
 export function RestaurantLogoUploader({
   value,
   onChange,
+  onColorExtracted,
   restaurantName = '',
   primaryColor = '#971345',
   disabled = false,
@@ -51,10 +54,18 @@ export function RestaurantLogoUploader({
     const toastId = toast.loading(`Uploading "${file.name}"...`);
 
     try {
-      const res = await imageKitService.uploadImage(file, '/logos');
+      const [res, extractedColor] = await Promise.all([
+        imageKitService.uploadImage(file, '/logos'),
+        onColorExtracted ? extractPrimaryColorFromFile(file) : Promise.resolve(null),
+      ]);
       if (res.success && res.data?.url) {
         onChange(res.data.url);
-        toast.success('Restaurant logo uploaded successfully!', { id: toastId });
+        if (extractedColor && onColorExtracted) {
+          onColorExtracted(extractedColor);
+          toast.success(`Logo uploaded & theme color (${extractedColor}) applied!`, { id: toastId });
+        } else {
+          toast.success('Restaurant logo uploaded successfully!', { id: toastId });
+        }
         setErrorMsg(null);
       } else {
         const errorText = res.error || 'Failed to upload logo';
@@ -159,6 +170,16 @@ export function RestaurantLogoUploader({
             type="url"
             value={value}
             onChange={e => onChange(e.target.value)}
+            onBlur={async (e) => {
+              const url = e.target.value.trim();
+              if (url && onColorExtracted) {
+                const color = await extractPrimaryColorFromUrl(url);
+                if (color) {
+                  onColorExtracted(color);
+                  toast.success(`Theme color (${color}) extracted from logo!`);
+                }
+              }
+            }}
             placeholder="https://ik.imagekit.io/... or https://..."
             disabled={disabled}
             style={{
