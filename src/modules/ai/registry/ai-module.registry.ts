@@ -2,8 +2,11 @@ import { IAIModule, AIModuleName, AIExecutionContext } from '../modules/ai-modul
 import { SalesAIModule } from '../modules/sales/sales.module';
 import { TablesAIModule } from '../modules/tables/tables.module';
 import { InventoryAIModule } from '../modules/inventory/inventory.module';
+import { ProductsAIModule } from '../modules/products/products.module';
+import { OrdersAIModule } from '../modules/orders/orders.module';
 import { KnowledgeAIModule } from '../modules/knowledge/knowledge.module';
 import { ExternalAIModule } from '../modules/external/external.module';
+import { AIAccessControlService } from '../security/ai-access-control.service';
 
 export class AIModuleRegistry {
   private modules = new Map<AIModuleName, IAIModule>();
@@ -61,6 +64,9 @@ export class AIModuleRegistry {
    * Dispatch a tool function execution to the owning module
    */
   async executeTool(functionName: string, args: any, context: AIExecutionContext): Promise<any> {
+    if (context.accessProfile) {
+      AIAccessControlService.assertToolAuthorized(functionName, context.accessProfile);
+    }
     for (const module of this.modules.values()) {
       const hasTool = module.getFunctionDeclarations().some(d => d.name === functionName);
       if (hasTool) {
@@ -81,6 +87,8 @@ export function createDefaultAIModuleRegistry(): AIModuleRegistry {
     .register(new SalesAIModule())
     .register(new TablesAIModule())
     .register(new InventoryAIModule())
+    .register(new ProductsAIModule())
+    .register(new OrdersAIModule())
     .register(new KnowledgeAIModule())
     .register(new ExternalAIModule());
 

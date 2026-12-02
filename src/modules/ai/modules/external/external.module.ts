@@ -1,6 +1,6 @@
 import { IAIModule, AIModuleName, AIExecutionContext } from '../ai-module.interface';
 import { EXTERNAL_TOOLS_DECLARATIONS } from './external.declarations';
-import { getHolidays, getWeatherTool } from '../../ai-analyst.tools';
+import { getHolidays, getWeatherTool } from '../../services/external.service';
 
 export class ExternalAIModule implements IAIModule {
   readonly name: AIModuleName = 'external';

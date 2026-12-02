@@ -9,6 +9,36 @@ export interface ModuleKeywordRule {
 
 export const MODULE_INTENT_RULES: ModuleKeywordRule[] = [
   {
+    module: 'products',
+    priority: 11,
+    keywords: [
+      'product', 'products', 'menu item', 'menu items', 'dish', 'dishes', 'menu',
+      'category', 'categories', 'add category', 'new category', 'create category', 'delete category',
+      'add product', 'new product', 'create product', 'update price', 'change price',
+      'change category', 'update category', 'move category', 'rename', 'counter', 'buffer',
+      'delete product', 'remove product', 'active products', 'catalog', 'set price'
+    ],
+    patterns: [
+      /\b(add|create|update|change|edit|modify|set|move|rename|delete|remove|list|show|increment|decrement|increase|decrease|reduce|raise|lower|replenish|deduct|bump|refill)\b.*\b(product|dish|item|price|category|counter|buffer|stock|menu)\b/i,
+      /\b(category|counter|price|buffer|stock|availability|status)\s+of\b/i,
+      /\bactive\s*products?\b/i
+    ]
+  },
+  {
+    module: 'orders',
+    priority: 10,
+    keywords: [
+      'pending order', 'pending orders', 'active order', 'active orders',
+      'order status', 'ticket', 'orders from today', 'today orders', 'find order'
+    ],
+    patterns: [
+      /\b(pending|active|open|ready|preparing|cancelled)\s*orders?\b/i,
+      /\border\s*(status|#?\d+)\b/i,
+      /\bticket\s*#?\d+\b/i,
+      /\borders?\s*(from\s*)?today\b/i
+    ]
+  },
+  {
     module: 'tables',
     priority: 10,
     keywords: [

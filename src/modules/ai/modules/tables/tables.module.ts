@@ -1,17 +1,6 @@
 import { IAIModule, AIModuleName, AIExecutionContext } from '../ai-module.interface';
 import { TABLES_TOOLS_DECLARATIONS } from './tables.declarations';
-import {
-  getTableOccupancy,
-  getTableTurnover,
-  getAverageTableTurnTime,
-  getTableUtilization,
-  getTableUsageByHour,
-  getTablePerformance,
-  getTopTablesByRevenue,
-  getBottomTablesByRevenue,
-  getTableCapacityPerformance,
-  getRevenuePerTableHour
-} from '../../ai-analyst.tools';
+import { TablesService } from '@/modules/tables/tables.service';
 
 export class TablesAIModule implements IAIModule {
   readonly name: AIModuleName = 'tables';
@@ -26,28 +15,27 @@ export class TablesAIModule implements IAIModule {
 
     switch (functionName) {
       case 'getTableOccupancy':
-        return await getTableOccupancy(restaurantId, args);
+        return await TablesService.getTableOccupancy(restaurantId, args);
       case 'getTableTurnover':
-        return await getTableTurnover(restaurantId, args);
+        return await TablesService.getTableTurnover(restaurantId, args);
       case 'getAverageTableTurnTime':
-        return await getAverageTableTurnTime(restaurantId, args);
+        return await TablesService.getAverageTableTurnTime(restaurantId, args);
       case 'getTableUtilization':
-        return await getTableUtilization(restaurantId, args);
+        return await TablesService.getTableUtilization(restaurantId, args);
       case 'getTableUsageByHour':
-        return await getTableUsageByHour(restaurantId, args);
+        return await TablesService.getTableUsageByHour(restaurantId, args);
       case 'getTablePerformance':
-        return await getTablePerformance(restaurantId, args);
+        return await TablesService.getTablePerformance(restaurantId, args);
       case 'getTopTablesByRevenue':
-        return await getTopTablesByRevenue(restaurantId, args);
+        return await TablesService.getTopTablesByRevenue(restaurantId, args);
       case 'getBottomTablesByRevenue':
-        return await getBottomTablesByRevenue(restaurantId, args);
+        return await TablesService.getBottomTablesByRevenue(restaurantId, args);
       case 'getTableCapacityPerformance':
-        return await getTableCapacityPerformance(restaurantId, args);
+        return await TablesService.getTableCapacityPerformance(restaurantId, args);
       case 'getRevenuePerTableHour':
-        return await getRevenuePerTableHour(restaurantId, args);
+        return await TablesService.getRevenuePerTableHour(restaurantId, args);
       default:
         throw new Error(`Tool function "${functionName}" is not handled by TablesAIModule.`);
     }
   }
 }
-

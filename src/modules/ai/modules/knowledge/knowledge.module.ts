@@ -1,6 +1,6 @@
 import { IAIModule, AIModuleName, AIExecutionContext } from '../ai-module.interface';
 import { KNOWLEDGE_TOOLS_DECLARATIONS } from './knowledge.declarations';
-import { searchRestaurantKnowledge } from '../../ai-analyst.tools';
+import { searchRestaurantKnowledge } from '../../services/knowledge.service';
 
 export class KnowledgeAIModule implements IAIModule {
   readonly name: AIModuleName = 'knowledge';

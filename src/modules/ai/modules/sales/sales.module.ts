@@ -10,7 +10,7 @@ import {
   getAverageOrderValue,
   getCancellationRate,
   comparePeriods
-} from '../../ai-analyst.tools';
+} from '@/modules/analytics/analytics.service';
 
 export class SalesAIModule implements IAIModule {
   readonly name: AIModuleName = 'sales';
