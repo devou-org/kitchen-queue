@@ -15,6 +15,7 @@ import { LayoutMaximizeToggle } from '@/components/LayoutMaximizeToggle';
 import { CustomMultiSelect } from '@/components/ui/CustomSelect';
 import { Pagination } from '@/components/ui/Pagination';
 import { useRestaurant } from '@/hooks/useRestaurant';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 type CustomerLoyalty = {
   id: string;
@@ -1575,7 +1576,7 @@ export default function AdminLoyaltyPage() {
 
                   {r.valid_until && (
                     <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '12px' }}>
-                      <strong>Valid Until:</strong> {new Date(r.valid_until).toLocaleDateString()}
+                      <strong>Valid Until:</strong> {formatDate(r.valid_until)}
                     </div>
                   )}
 
@@ -1744,7 +1745,7 @@ export default function AdminLoyaltyPage() {
                   filteredTransactions.map((tx) => (
                     <tr key={tx.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                       <td style={{ padding: '12px 16px', color: '#64748b', fontSize: '12px' }}>
-                        {new Date(tx.created_at).toLocaleString()}
+                        {formatDateTime(tx.created_at)}
                       </td>
                       <td style={{ padding: '12px 16px', fontWeight: 600, color: '#0f172a' }}>
                         {tx.customer_name} ({tx.phone})

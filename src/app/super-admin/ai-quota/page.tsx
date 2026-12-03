@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { Cpu, ShieldCheck, ShieldAlert, Sliders, RefreshCw, ArrowLeft, BarChart2, Store, Clock, Zap } from 'lucide-react';
 import Link from 'next/link';
+import { formatDateTime } from '@/lib/format';
 
 export default function SuperAdminAIQuotaPage() {
   const router = useRouter();
@@ -245,7 +246,7 @@ export default function SuperAdminAIQuotaPage() {
 
           {!isGloballyEnabled && (
             <div style={{ textAlign: 'right', fontSize: '12px', color: '#dc2626', fontWeight: 600 }}>
-              <div>Disabled at: {daily.disabled_at ? new Date(daily.disabled_at).toLocaleString() : 'N/A'}</div>
+              <div>Disabled at: {daily.disabled_at ? formatDateTime(daily.disabled_at) : 'N/A'}</div>
               <div>Reason Code: <code style={{ background: '#fef2f2', padding: '2px 6px', borderRadius: '4px' }}>{disabledReason}</code></div>
             </div>
           )}

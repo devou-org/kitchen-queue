@@ -4,6 +4,7 @@ import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { toast, Toaster } from 'react-hot-toast';
 import { Loader2, Globe, Key, Ticket, Settings, AlertTriangle, Pencil, X, ClipboardList, ShoppingCart, Receipt, MapPin, Navigation, Boxes, Gift, Landmark, LayoutGrid } from 'lucide-react';
+import { formatDate } from '@/lib/format';
 type Module = {
   module_name: string;
   is_enabled: boolean;
@@ -521,7 +522,7 @@ export default function RestaurantDetails() {
             </div>
             <div>
               <h1 style={S.title}>{name}</h1>
-              <p style={S.subtitle}>slug: <span style={S.slugBadge}>/{slug}</span> • registered: {new Date(restaurant.created_at).toLocaleDateString()}</p>
+              <p style={S.subtitle}>slug: <span style={S.slugBadge}>/{slug}</span> • registered: {formatDate(restaurant.created_at)}</p>
             </div>
           </div>
 
