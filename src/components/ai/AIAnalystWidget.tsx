@@ -286,9 +286,9 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
         document.documentElement.offsetHeight
       );
 
-      // When the user scrolls near the bottom of the page (within 90px of bottom),
+      // When the user scrolls near the bottom of a long page (within 90px of bottom),
       // make the floating button fade out so it doesn't intercept pagination/footer controls.
-      if (docHeight > windowHeight + 50) {
+      if (scrollY > 40 && docHeight > windowHeight + 120) {
         const distanceFromBottom = docHeight - (scrollY + windowHeight);
         setIsNearBottom(distanceFromBottom <= 90);
       } else {

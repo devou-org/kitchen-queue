@@ -136,9 +136,17 @@ class AuthService {
       const data = await res.json();
       if (data.success && data.token) {
         if (typeof window !== 'undefined') {
-          localStorage.setItem('auth_token', data.token);
-          if (data.user) {
-            localStorage.setItem('user', JSON.stringify(data.user));
+          if (data.user?.is_admin || data.user?.is_staff) {
+            localStorage.setItem('admin_token', data.token);
+            localStorage.setItem('admin_user', JSON.stringify(data.user));
+            if (data.user?.is_staff) {
+              localStorage.setItem('staff_token', data.token);
+            }
+          } else {
+            localStorage.setItem('auth_token', data.token);
+            if (data.user) {
+              localStorage.setItem('user', JSON.stringify(data.user));
+            }
           }
         }
       } else {

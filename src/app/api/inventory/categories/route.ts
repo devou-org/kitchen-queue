@@ -50,6 +50,49 @@ export async function POST(request: NextRequest) {
   }
 }
 
+export async function PATCH(request: NextRequest) {
+  try {
+    const restaurantId = await resolveRestaurantId(request);
+    if (!restaurantId) {
+      return NextResponse.json({ success: false, error: 'Unauthorized or restaurant not found' }, { status: 401 });
+    }
+
+    const body = await request.json().catch(() => ({}));
+    const id = String(body?.id || '').trim();
+    const name = String(body?.name || '').trim();
+
+    if (!id || !name) {
+      return NextResponse.json({ success: false, error: 'Category id and name are required' }, { status: 400 });
+    }
+
+    const dupCheck = await pool.query(
+      `SELECT id FROM inventory_categories WHERE restaurant_id = $1 AND LOWER(name) = LOWER($2) AND id != $3 LIMIT 1`,
+      [restaurantId, name, id]
+    );
+    if (dupCheck.rowCount && dupCheck.rowCount > 0) {
+      return NextResponse.json({ success: false, error: `Category "${name}" already exists` }, { status: 409 });
+    }
+
+    const res = await pool.query(
+      `UPDATE inventory_categories
+       SET name = $1,
+           description = COALESCE($2, description)
+       WHERE restaurant_id = $3 AND id = $4
+       RETURNING *`,
+      [name, body?.description !== undefined ? (body.description?.trim() || null) : null, restaurantId, id]
+    );
+
+    if (res.rowCount === 0) {
+      return NextResponse.json({ success: false, error: 'Category not found' }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, data: res.rows[0] });
+  } catch (error: any) {
+    console.error('Update inventory category error:', error);
+    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+  }
+}
+
 export async function DELETE(request: NextRequest) {
   try {
     const restaurantId = await resolveRestaurantId(request);

@@ -478,6 +478,12 @@ async function runAutoMigration(sqlConnection: any) {
       ALTER TABLE categories DROP CONSTRAINT IF EXISTS categories_name_key;
       DROP INDEX IF EXISTS categories_name_key;
 
+      ALTER TABLE products
+      ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0;
+
+      ALTER TABLE orders
+      ADD COLUMN IF NOT EXISTS running_duration_seconds INTEGER;
+
       CREATE TABLE IF NOT EXISTS system_updates (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           version_tag VARCHAR(50) NULL,
@@ -971,9 +977,34 @@ export async function getProducts(restaurantId: string, activeOnly = true) {
         WHEN 'OUT_OF_STOCK' THEN 3
         ELSE 4
       END ASC,
+      CASE WHEN COALESCE(sort_order, 0) > 0 THEN 0 ELSE 1 END ASC,
+      COALESCE(sort_order, 0) ASC,
       created_at DESC
   `;
   return rows;
+}
+
+export async function updateProductSequence(restaurantId: string, orderedProductIds: string[]) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (let i = 0; i < orderedProductIds.length; i++) {
+      await client.query(
+        `UPDATE products SET sort_order = $1, updated_at = NOW() WHERE id = $2 AND restaurant_id = $3`,
+        [(i + 1) * 10, orderedProductIds[i], restaurantId]
+      );
+    }
+    await client.query('COMMIT');
+
+    const updated = await getProducts(restaurantId, true);
+    return { success: true, products: updated };
+  } catch (err: any) {
+    await client.query('ROLLBACK');
+    console.error('❌ Error updating product sequence:', err);
+    return { success: false, error: err.message || 'Failed to update product sequence' };
+  } finally {
+    client.release();
+  }
 }
 
 export async function getProductById(restaurantId: string, id: string) {
@@ -1002,14 +1033,15 @@ export async function createProduct(data: {
   const rows = await sql`
     INSERT INTO products (
       restaurant_id, name, description, price, image_url, stock_quantity, buffer_quantity, status, category, dietary_preference, counter,
-      has_customizations, variants, customization_groups
+      has_customizations, variants, customization_groups, sort_order
     )
     VALUES (
       ${data.restaurant_id}, ${data.name}, ${data.description}, ${data.price}, ${data.image_url}, 
       ${data.stock_quantity}, ${data.buffer_quantity}, ${data.status}, ${data.category}, ${data.dietary_preference || 'NON_VEG'}, ${data.counter || null},
       ${Boolean(data.has_customizations)},
       ${JSON.stringify(data.variants || [])}::jsonb,
-      ${JSON.stringify(data.customization_groups || [])}::jsonb
+      ${JSON.stringify(data.customization_groups || [])}::jsonb,
+      COALESCE((SELECT MAX(sort_order) FROM products WHERE restaurant_id = ${data.restaurant_id}), 0) + 10
     )
     RETURNING *
   `;
@@ -2465,7 +2497,7 @@ export async function updateOrderStatus(restaurantId: string, id: string, status
   else if (status === 'PREPARING') timestampSet = ', preparing_at = COALESCE(preparing_at, CURRENT_TIMESTAMP)';
   else if (status === 'READY') timestampSet = ', ready_at = COALESCE(ready_at, CURRENT_TIMESTAMP)';
   else if (status === 'SERVED') timestampSet = ', served_at = COALESCE(served_at, CURRENT_TIMESTAMP)';
-  else if (status === 'CLOSED') timestampSet = ', closed_at = COALESCE(closed_at, CURRENT_TIMESTAMP), served_at = COALESCE(served_at, CURRENT_TIMESTAMP)';
+  else if (status === 'CLOSED') timestampSet = ', closed_at = COALESCE(closed_at, CURRENT_TIMESTAMP), served_at = COALESCE(served_at, CURRENT_TIMESTAMP), running_duration_seconds = COALESCE(running_duration_seconds, GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(closed_at, CURRENT_TIMESTAMP) - COALESCE(pending_at, created_at))))::int))';
   else if (status === 'CANCELLED' || status === 'EXPIRED') timestampSet = ', is_paid = false, paid_at = NULL';
 
   // Check if tableNumber is assigned or updated
@@ -2614,9 +2646,14 @@ export async function completeOrderAndBill(restaurantId: string, id: string, sta
           paid_at = CASE WHEN $2 = true AND paid_at IS NULL THEN NOW() WHEN $2 = false THEN NULL ELSE paid_at END,
           closed_at = CASE WHEN $1::varchar = 'CLOSED' AND closed_at IS NULL THEN NOW() ELSE closed_at END,
           served_at = CASE WHEN ($1::varchar = 'SERVED' OR $1::varchar = 'CLOSED') AND served_at IS NULL THEN NOW() ELSE served_at END,
+          running_duration_seconds = CASE
+            WHEN $1::varchar = 'CLOSED' AND running_duration_seconds IS NULL
+            THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(closed_at, NOW()) - COALESCE(pending_at, created_at))))::int)
+            ELSE running_duration_seconds
+          END,
           updated_at = NOW()
       WHERE restaurant_id = $7 AND id = $8
-      RETURNING id, status, table_number, updated_at, customer_name, phone, total_price, subtotal, is_paid, notes, party_size, ticket_number, created_at, payment_method, payment_split, paid_at, served_at, closed_at
+      RETURNING id, status, table_number, updated_at, customer_name, phone, total_price, subtotal, is_paid, notes, party_size, ticket_number, created_at, payment_method, payment_split, paid_at, served_at, closed_at, running_duration_seconds
     `, [nextStatus, nextIsPaid, nextTableNumber, nextTableId, nextTableSessionId, paymentMethod || null, restaurantId, id, splitJson, splitTotal]);
 
     const updatedOrder = updateRes.rows[0];
