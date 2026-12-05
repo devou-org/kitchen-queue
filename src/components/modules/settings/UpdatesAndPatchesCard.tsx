@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { Tag, ExternalLink, Calendar, RefreshCw, CheckCircle2 } from 'lucide-react';
+import { formatDate } from '@/lib/format';
 
 interface SystemUpdate {
   id: string;
@@ -83,13 +84,7 @@ export function UpdatesAndPatchesCard({
 
       {updates.map((item, idx) => {
         const dateStr = item.published_at || item.created_at;
-        const formattedDate = dateStr
-          ? new Date(dateStr).toLocaleDateString('en-US', {
-              month: 'short',
-              day: 'numeric',
-              year: 'numeric',
-            })
-          : '';
+        const formattedDate = dateStr ? formatDate(dateStr) : '';
 
         const isLatest = idx === 0;
 
