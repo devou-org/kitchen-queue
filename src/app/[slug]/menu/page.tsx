@@ -866,6 +866,11 @@ export default function MenuPage({ params }: { params: Promise<{ slug: string }>
           : (b.status || 'AVAILABLE');
       const statusDiff = STATUS_ORDER[aComputed] - STATUS_ORDER[bComputed];
       if (statusDiff !== 0) return statusDiff;
+      const aOrder = a.sort_order ?? 0;
+      const bOrder = b.sort_order ?? 0;
+      if (aOrder > 0 && bOrder > 0 && aOrder !== bOrder) return aOrder - bOrder;
+      if (aOrder > 0 && bOrder <= 0) return -1;
+      if (bOrder > 0 && aOrder <= 0) return 1;
       return a.name.localeCompare(b.name);
     });
 

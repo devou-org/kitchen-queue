@@ -75,6 +75,76 @@ export async function POST(request: NextRequest) {
       return response;
     }
 
+    // Handle Database Admin / Owner Refresh (onboarded admins with UUID in admins table)
+    const adminRows = await sql`
+      SELECT a.id, a.email, a.name, a.restaurant_id, a.is_super_admin, r.slug as restaurant_slug, r.name as restaurant_name
+      FROM admins a
+      LEFT JOIN restaurants r ON r.id = a.restaurant_id
+      WHERE a.id::text = ${String(payload.userId)}
+      LIMIT 1
+    `;
+    const dbAdmin = adminRows[0];
+    if (dbAdmin) {
+      const slug = dbAdmin.restaurant_slug || 'demo';
+      const token = await generateAccessToken({
+        userId: dbAdmin.id,
+        email: dbAdmin.email,
+        name: dbAdmin.name || (dbAdmin.restaurant_name ? `${dbAdmin.restaurant_name} Admin` : 'Restaurant Admin'),
+        isAdmin: true,
+        isSuperAdmin: Boolean(dbAdmin.is_super_admin),
+        permissions: ['*'],
+        restaurantId: dbAdmin.restaurant_id,
+        restaurantSlug: slug,
+        restaurantName: dbAdmin.restaurant_name,
+      }, '1d');
+
+      const newRefreshToken = await generateRefreshToken({
+        userId: dbAdmin.id,
+        tokenVersion: 1,
+      }, '90d');
+
+      const response = NextResponse.json({
+        success: true,
+        token,
+        user: {
+          id: dbAdmin.id,
+          email: dbAdmin.email,
+          name: dbAdmin.name || (dbAdmin.restaurant_name ? `${dbAdmin.restaurant_name} Admin` : 'Restaurant Admin'),
+          role: dbAdmin.is_super_admin ? 'SUPER_ADMIN' : 'ADMIN',
+          permissions: ['*'],
+          is_admin: true,
+          is_super_admin: Boolean(dbAdmin.is_super_admin),
+          restaurant_id: dbAdmin.restaurant_id,
+          restaurant_slug: slug,
+          restaurant_name: dbAdmin.restaurant_name,
+        },
+      });
+
+      response.cookies.set('admin_token', token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 24 * 60 * 60,
+        path: '/',
+      });
+      response.cookies.set('admin_logged_in', '1', {
+        httpOnly: false,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 90 * 24 * 60 * 60,
+        path: '/',
+      });
+      response.cookies.set('admin_refresh_token', newRefreshToken, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 90 * 24 * 60 * 60,
+        path: '/',
+      });
+
+      return response;
+    }
+
     // Handle Staff Member Refresh
     const staffRows = await sql`
       SELECT s.*, r.name as role_name, r.permissions as role_permissions, r.default_order_status as role_default_order_status, res.slug as restaurant_slug, res.name as restaurant_name

@@ -234,22 +234,34 @@ export async function ensureDefaultCategoriesAndUnits(restaurantId: string) {
   ];
 
   try {
-    for (const u of defaultUnits) {
-      await pool.query(
-        `INSERT INTO inventory_units (restaurant_id, name, short_code)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (restaurant_id, short_code) DO NOTHING`,
-        [restaurantId, u.name, u.short_code]
-      );
+    const existingUnits = await pool.query(
+      `SELECT 1 FROM inventory_units WHERE restaurant_id = $1 LIMIT 1`,
+      [restaurantId]
+    );
+    if (existingUnits.rowCount === 0) {
+      for (const u of defaultUnits) {
+        await pool.query(
+          `INSERT INTO inventory_units (restaurant_id, name, short_code)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (restaurant_id, short_code) DO NOTHING`,
+          [restaurantId, u.name, u.short_code]
+        );
+      }
     }
 
-    for (const c of defaultCategories) {
-      await pool.query(
-        `INSERT INTO inventory_categories (restaurant_id, name)
-         VALUES ($1, $2)
-         ON CONFLICT (restaurant_id, name) DO NOTHING`,
-        [restaurantId, c]
-      );
+    const existingCats = await pool.query(
+      `SELECT 1 FROM inventory_categories WHERE restaurant_id = $1 LIMIT 1`,
+      [restaurantId]
+    );
+    if (existingCats.rowCount === 0) {
+      for (const c of defaultCategories) {
+        await pool.query(
+          `INSERT INTO inventory_categories (restaurant_id, name)
+           VALUES ($1, $2)
+           ON CONFLICT (restaurant_id, name) DO NOTHING`,
+          [restaurantId, c]
+        );
+      }
     }
   } catch (err) {
     console.error('Error seeding default units/categories:', err);

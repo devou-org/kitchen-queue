@@ -89,6 +89,7 @@ export interface Product {
   is_active: boolean;
   dietary_preference?: string;
   counter?: string;
+  sort_order?: number;
   has_customizations?: boolean;
   variants?: ProductVariant[];
   customization_groups?: CustomizationGroup[];

@@ -10,11 +10,12 @@ import { AdminContentWrapper } from '@/components/AdminContentWrapper';
 import { AdminPageHeader } from '@/components/AdminPageHeader';
 import { useParams } from 'next/navigation';
 import { useRestaurant } from '@/hooks/useRestaurant';
-import { UploadCloud, X, Loader2, Plus, Sparkles, Trash2, Store, ChefHat, Boxes, Layers, ArrowUpDown, Search, Utensils, MoreVertical } from 'lucide-react';
+import { UploadCloud, X, Loader2, Plus, Sparkles, Trash2, Store, ChefHat, Boxes, Layers, ArrowUpDown, ListOrdered, Search, Utensils, MoreVertical } from 'lucide-react';
 import AdminProductForm from '@/components/AdminProductForm';
 import { CounterDrawer } from '@/components/CounterDrawer';
 import { DietaryFilter, DietaryPreferenceFilter } from '@/components/ui/DietaryFilter';
 import { CategoryReorderModal } from '@/components/modules/products/CategoryReorderModal';
+import { ProductReorderModal } from '@/components/modules/products/ProductReorderModal';
 import { LayoutMaximizeToggle } from '@/components/LayoutMaximizeToggle';
 import { Loading } from '@/components/ui/Loading';
 import { CustomSelect } from '@/components/ui/CustomSelect';
@@ -118,11 +119,15 @@ export default function AdminProducts() {
   // Category Reorder Modal state
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
 
+  // Menu Items Reorder Modal state
+  const [productReorderModalOpen, setProductReorderModalOpen] = useState(false);
+
   const mobileToolbarOptions = [
     { value: 'add_item', label: 'Add Item', icon: Plus },
     { value: 'counters', label: 'Counters', icon: Store },
     { value: 'upload_menu', label: 'Upload Menu', icon: Sparkles },
     { value: 'reorder', label: 'Reorder Categories', icon: ArrowUpDown },
+    { value: 'reorder_items', label: 'Reorder Menu Items', icon: ListOrdered },
   ];
 
   const handleMobileToolbarAction = (actionKey: string) => {
@@ -140,6 +145,8 @@ export default function AdminProducts() {
       setAiModalOpen(true);
     } else if (actionKey === 'reorder') {
       setCategoryModalOpen(true);
+    } else if (actionKey === 'reorder_items') {
+      setProductReorderModalOpen(true);
     }
   };
 
@@ -677,8 +684,8 @@ export default function AdminProducts() {
                 <DietaryFilter value={dietaryFilter} onChange={setDietaryFilter} />
               </div>
 
-              {/* Desktop Reorder Categories Button */}
-              <div className="products-reorder-btn-wrapper">
+              {/* Desktop Reorder Categories & Menu Items Buttons */}
+              <div className="products-reorder-btn-wrapper" style={{ gap: '6px' }}>
                 <button
                   type="button"
                   onClick={() => setCategoryModalOpen(true)}
@@ -686,6 +693,14 @@ export default function AdminProducts() {
                   className="products-reorder-btn"
                 >
                   <ArrowUpDown size={15} style={{ color: 'var(--primary, #0f172a)' }} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProductReorderModalOpen(true)}
+                  title="Reorder Menu Items"
+                  className="products-reorder-btn"
+                >
+                  <ListOrdered size={15} style={{ color: 'var(--primary, #0f172a)' }} />
                 </button>
               </div>
 
@@ -1686,6 +1701,15 @@ export default function AdminProducts() {
           fetchProducts();
         }}
         slug={Array.isArray(slug) ? slug[0] : (slug || '')}
+        onReordered={fetchProducts}
+      />
+
+      {/* Reorder Menu Items Modal */}
+      <ProductReorderModal
+        isOpen={productReorderModalOpen}
+        onClose={() => setProductReorderModalOpen(false)}
+        slug={Array.isArray(slug) ? slug[0] : (slug || '')}
+        products={products}
         onReordered={fetchProducts}
       />
 

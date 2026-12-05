@@ -3,6 +3,65 @@ import { Users, QrCode, Trash2, ShoppingBag, Edit2, Utensils, Merge, Unlink, Mor
 import { RestaurantTable } from '@/modules/tables/tables.repository';
 import { formatPrice } from '@/lib/format';
 
+export function formatElapsedTime(startTime: string | Date, nowMs: number): string {
+  const startMs = new Date(startTime).getTime();
+  if (Number.isNaN(startMs)) return '00:00:00';
+  const totalSeconds = Math.max(0, Math.floor((nowMs - startMs) / 1000));
+  const hrs = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  return [hrs, mins, secs].map((v) => String(v).padStart(2, '0')).join(':');
+}
+
+export function getEarliestOrderStartTime(orders: any[]): string | null {
+  let earliestMs = Infinity;
+  let earliestStr: string | null = null;
+  for (const o of orders || []) {
+    const raw = o?.pending_at || o?.created_at;
+    if (!raw) continue;
+    const ms = new Date(raw).getTime();
+    if (!Number.isNaN(ms) && ms < earliestMs) {
+      earliestMs = ms;
+      earliestStr = String(raw);
+    }
+  }
+  return earliestStr;
+}
+
+export function TableRunningTimer({ startTime }: { startTime: string | null }) {
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!startTime) return;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [startTime]);
+
+  if (!startTime) return null;
+
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        padding: '2px 7px',
+        borderRadius: '6px',
+        fontSize: '11.5px',
+        fontWeight: 700,
+        fontVariantNumeric: 'tabular-nums',
+        background: '#FFF7ED',
+        color: '#C2410C',
+        border: '1px solid #FED7AA',
+        flexShrink: 0,
+        lineHeight: 1.3,
+      }}
+    >
+      {formatElapsedTime(startTime, nowMs)}
+    </span>
+  );
+}
+
 interface TableCardProps {
   table: RestaurantTable;
   onSelect?: (table: RestaurantTable, order?: any) => void;
@@ -255,6 +314,7 @@ export function TableCard({
 
   const remainingSeats = isOccupied ? Math.max(0, capacity - seatedGuests) : capacity;
   const combinedTotal = activeOrders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);
+  const runningStartTime = isOccupied && !joinedCardPosition ? getEarliestOrderStartTime(activeOrders) : null;
 
   const handleCardClick = () => {
     if (isMergeSelectionMode && onSelectForMerge && !isMergeSource) {
@@ -354,6 +414,9 @@ export function TableCard({
               {titleText}
             </h3>
           ) : null}
+
+          {/* Minimal Running Timer (only when table is occupied/running) */}
+          {runningStartTime && <TableRunningTimer startTime={runningStartTime} />}
 
           {/* Small Merged badge (only 1 badge shown on the joined pair) */}
           {showMergedBadge && (
