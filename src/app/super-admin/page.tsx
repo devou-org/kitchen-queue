@@ -275,12 +275,12 @@ export default function SuperAdminDashboard() {
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px', overflowY: 'auto', maxHeight: '70vh', padding: '4px 2px' }}>
               <div>
                 <label style={S.fieldLabel}>Restaurant Name *</label>
-                <input type="text" required value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="e.g. Renjz Kitchen" style={S.input} />
+                <input type="text" required value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="e.g. Qdine Kitchen" style={S.input} />
               </div>
               
               <div>
                 <label style={S.fieldLabel}>Slug (for URL route) *</label>
-                <input type="text" required value={form.slug} onChange={e => setForm(f => ({ ...f, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') }))} placeholder="e.g. renjz" style={S.input} />
+                <input type="text" required value={form.slug} onChange={e => setForm(f => ({ ...f, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') }))} placeholder="e.g. qdine" style={S.input} />
               </div>
               
               <div>

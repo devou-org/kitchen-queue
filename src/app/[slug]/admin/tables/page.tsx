@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { Plus, LayoutGrid, Users, RefreshCw, QrCode, Search, X, Merge, ShoppingBag, Utensils, Unlink, Check } from 'lucide-react';
@@ -8,7 +9,7 @@ import { AdminContentWrapper } from '@/components/AdminContentWrapper';
 import { AdminPageHeader } from '@/components/AdminPageHeader';
 import { useRestaurant } from '@/hooks/useRestaurant';
 import { RestaurantTable } from '@/modules/tables/tables.repository';
-import { TableCard } from '@/components/modules/tables/TableCard';
+import { TableCard, TableRunningTimer, getEarliestOrderStartTime } from '@/components/modules/tables/TableCard';
 import { OrderDetailsView } from '@/components/modules/orders/OrderDetailsView';
 import { orderService } from '@/app/services/orders.api';
 import { Order } from '@/types';
@@ -19,6 +20,7 @@ import { TableQRModal } from '@/components/modules/tables/TableQRModal';
 import { DeleteTableModal } from '@/components/modules/tables/DeleteTableModal';
 import { UnmergeTableModal } from '@/components/modules/tables/UnmergeTableModal';
 import { MergeConfirmModal } from '@/components/modules/tables/MergeConfirmModal';
+import { POSWorkspace } from '@/components/modules/pos/POSWorkspace';
 import { LayoutMaximizeToggle } from '@/components/LayoutMaximizeToggle';
 import { Loading } from '@/components/ui/Loading';
 
@@ -53,6 +55,7 @@ export default function AdminTablesPage() {
   const [deletingTable, setDeletingTable] = useState(false);
   const [tableToUnmerge, setTableToUnmerge] = useState<RestaurantTable | null>(null);
   const [unmergingTable, setUnmergingTable] = useState(false);
+  const [posOrderTarget, setPosOrderTarget] = useState<{ tableNumber: string; merged?: string } | null>(null);
 
   const router = useRouter();
   const selectedTable = selectedTableId ? (tables.find(t => t.id === selectedTableId) || null) : null;
@@ -60,14 +63,13 @@ export default function AdminTablesPage() {
   const handleTakeOrder = (table: RestaurantTable, customMergedTableNumbers?: string[]) => {
     if (!slugStr) return;
     const targetTableNum = table.parent_table_number || table.table_number;
-    let url = `/${slugStr}/admin/pos?table=${encodeURIComponent(targetTableNum)}`;
     const mergedList = (customMergedTableNumbers && customMergedTableNumbers.length > 0)
       ? customMergedTableNumbers
       : (table.merged_table_numbers || []);
-    if (mergedList && mergedList.length > 0) {
-      url += `&merged=${encodeURIComponent(mergedList.join('+'))}`;
-    }
-    router.push(url);
+    setPosOrderTarget({
+      tableNumber: targetTableNum,
+      merged: mergedList.length > 0 ? mergedList.join('+') : undefined,
+    });
   };
 
   const handleSelectTable = (table: RestaurantTable, specificOrder?: any) => {
@@ -981,6 +983,10 @@ export default function AdminTablesPage() {
                       >
                         <Merge size={11} /> Merged ({group.groupTables.length})
                       </span>
+
+                      {hasActiveOrders && (
+                        <TableRunningTimer startTime={getEarliestOrderStartTime(allMergedOrders)} />
+                      )}
                     </div>
 
                     {/* Single Actions Pair: Merge another & Unmerge */}
@@ -1392,6 +1398,48 @@ export default function AdminTablesPage() {
         onConfirmUnmerge={handleConfirmUnmerge}
         loading={unmergingTable}
       />
+
+      {/* In-Tab POS Ordering Modal (full workspace width, portaled to body) */}
+      {posOrderTarget && typeof document !== 'undefined' && createPortal(
+        <>
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 9998,
+              background: 'rgba(15, 23, 42, 0.45)',
+              backdropFilter: 'blur(3px)',
+            }}
+            onClick={() => setPosOrderTarget(null)}
+          />
+          <div className="tables-pos-modal-card">
+            <POSWorkspace
+              embedded
+              initialTable={posOrderTarget.tableNumber}
+              initialMerged={posOrderTarget.merged}
+              onClose={() => setPosOrderTarget(null)}
+              onOrderCreated={() => {
+                fetchTables(false);
+                setPosOrderTarget(null);
+              }}
+            />
+          </div>
+          <style jsx global>{`
+            .tables-pos-modal-card {
+              position: fixed;
+              inset: 0;
+              z-index: 9999;
+              background: #FFFFFF;
+              border-radius: 0;
+              border: none;
+              overflow: hidden;
+              display: flex;
+              flex-direction: column;
+            }
+          `}</style>
+        </>,
+        document.body
+      )}
     </AdminContentWrapper>
   );
 }

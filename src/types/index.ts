@@ -89,6 +89,7 @@ export interface Product {
   is_active: boolean;
   dietary_preference?: string;
   counter?: string;
+  sort_order?: number;
   has_customizations?: boolean;
   variants?: ProductVariant[];
   customization_groups?: CustomizationGroup[];
@@ -136,13 +137,12 @@ export interface Order {
   payment_method?: string;
   payment_split?: Record<string, number> | null;
   created_at: string;
-  completed_at?: string | null;
   pending_at?: string | null;
   preparing_at?: string | null;
-  ready_at?: string | null;
   served_at?: string | null;
   closed_at?: string | null;
   paid_at?: string | null;
+  running_duration_seconds?: number | null;
   updated_at: string;
   items?: OrderItem[];
   queue_position?: number;

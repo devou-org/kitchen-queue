@@ -798,14 +798,59 @@ export default function AdminSettings() {
               isCollapsed={!!collapsedSections['service_status']}
               onToggle={() => toggleSection('service_status')}
             >
-              <ServiceToggle
-                primaryColor={primaryColor}
-                onStatusChange={(online) => setIsServiceOnline(online)}
-                openingTime={openingTime}
-                closingTime={closingTime}
-                timezone={timezone}
-                controlledActive={isServiceOnline}
-              />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <ServiceToggle
+                  primaryColor={primaryColor}
+                  onStatusChange={(online) => setIsServiceOnline(online)}
+                  openingTime={openingTime}
+                  closingTime={closingTime}
+                  timezone={timezone}
+                  controlledActive={isServiceOnline}
+                />
+
+                {/* Operating Hours & Timezone */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '16px', padding: '16px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <div>
+                    <label style={S.label}>Timezone</label>
+                    <select
+                      value={timezone}
+                      onChange={e => handleTimezoneChange(e.target.value)}
+                      style={{ ...S.input, appearance: 'auto', backgroundColor: '#ffffff' }}
+                    >
+                      <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
+                      <option value="America/New_York">America/New_York (EST/EDT)</option>
+                      <option value="America/Chicago">America/Chicago (CST/CDT)</option>
+                      <option value="America/Denver">America/Denver (MST/MDT)</option>
+                      <option value="America/Los_Angeles">America/Los_Angeles (PST/PDT)</option>
+                      <option value="Europe/London">Europe/London (GMT/BST)</option>
+                      <option value="Europe/Paris">Europe/Paris (CET/CEST)</option>
+                      <option value="Australia/Sydney">Australia/Sydney (AEST/AEDT)</option>
+                      <option value="Asia/Dubai">Asia/Dubai (GST)</option>
+                      <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
+                      <option value="Asia/Tokyo">Asia/Tokyo (JST)</option>
+                    </select>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '16px' }}>
+                    <div>
+                      <label style={S.label}>Opening Time</label>
+                      <input type="time" value={openingTime} onChange={e => handleOpeningTimeChange(e.target.value)} style={S.input} />
+                    </div>
+                    <div>
+                      <label style={S.label}>Closing Time</label>
+                      <input type="time" value={closingTime} onChange={e => handleClosingTimeChange(e.target.value)} style={S.input} />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={S.label}>Rollover Time (Business Day End)</label>
+                    <p style={{ fontSize: '11px', color: '#64748b', marginTop: '-4px', marginBottom: '8px' }}>
+                      Orders placed before this time count towards the previous day's sales (useful if open past midnight). Default is 00:00.
+                    </p>
+                    <input type="time" value={rolloverTime} onChange={e => setRolloverTime(e.target.value)} style={S.input} />
+                  </div>
+                </div>
+              </div>
             </CollapsibleCard>
 
             {/* 1. Profile & Contact Card */}
@@ -1148,15 +1193,15 @@ export default function AdminSettings() {
             </CollapsibleCard>
             )}
 
-            {/* 4. Location & Operating Hours Card */}
+            {/* 4. Location & AI Context Card */}
             <CollapsibleCard
               id="hours"
-              title="Location & Operating Hours"
+              title="Location & AI Context"
               icon={<Compass size={18} style={{ color: 'var(--primary, #971345)' }} />}
               isCollapsed={!!collapsedSections['hours']}
               onToggle={() => toggleSection('hours')}
             >
-              <p style={{ ...S.cardDesc, marginBottom: '16px' }}>Configure GPS coordinates for AI business intelligence and operational store hours.</p>
+              <p style={{ ...S.cardDesc, marginBottom: '16px' }}>Configure GPS coordinates for AI business intelligence and local weather insights.</p>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 {/* Geo-Location & AI Business Context */}
@@ -1241,49 +1286,6 @@ export default function AdminSettings() {
                     {latitude && longitude
                       ? `Coordinates Saved: ${latitude}, ${longitude}`
                       : 'Coordinates missing: AI weather intelligence will default to city location.'}
-                  </div>
-                </div>
-
-                {/* Operating Hours & Timezone */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '16px', padding: '16px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                  <div>
-                    <label style={S.label}>Timezone</label>
-                    <select
-                      value={timezone}
-                      onChange={e => handleTimezoneChange(e.target.value)}
-                      style={{ ...S.input, appearance: 'auto', backgroundColor: '#ffffff' }}
-                    >
-                      <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
-                      <option value="America/New_York">America/New_York (EST/EDT)</option>
-                      <option value="America/Chicago">America/Chicago (CST/CDT)</option>
-                      <option value="America/Denver">America/Denver (MST/MDT)</option>
-                      <option value="America/Los_Angeles">America/Los_Angeles (PST/PDT)</option>
-                      <option value="Europe/London">Europe/London (GMT/BST)</option>
-                      <option value="Europe/Paris">Europe/Paris (CET/CEST)</option>
-                      <option value="Australia/Sydney">Australia/Sydney (AEST/AEDT)</option>
-                      <option value="Asia/Dubai">Asia/Dubai (GST)</option>
-                      <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
-                      <option value="Asia/Tokyo">Asia/Tokyo (JST)</option>
-                    </select>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '16px' }}>
-                    <div>
-                      <label style={S.label}>Opening Time</label>
-                      <input type="time" value={openingTime} onChange={e => handleOpeningTimeChange(e.target.value)} style={S.input} />
-                    </div>
-                    <div>
-                      <label style={S.label}>Closing Time</label>
-                      <input type="time" value={closingTime} onChange={e => handleClosingTimeChange(e.target.value)} style={S.input} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label style={S.label}>Rollover Time (Business Day End)</label>
-                    <p style={{ fontSize: '11px', color: '#64748b', marginTop: '-4px', marginBottom: '8px' }}>
-                      Orders placed before this time count towards the previous day's sales (useful if open past midnight). Default is 00:00.
-                    </p>
-                    <input type="time" value={rolloverTime} onChange={e => setRolloverTime(e.target.value)} style={S.input} />
                   </div>
                 </div>
               </div>

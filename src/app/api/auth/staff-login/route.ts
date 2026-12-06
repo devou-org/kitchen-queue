@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyPassword, generateAccessToken } from '@/lib/auth';
 import { getStaffByEmail, getRestaurantById } from '@/lib/db';
+import { checkRestaurantOperatingHours } from '@/lib/operating-hours';
 
 export async function POST(request: NextRequest) {
   try {
@@ -26,6 +27,18 @@ export async function POST(request: NextRequest) {
     const restaurant = await getRestaurantById(staff.restaurant_id);
     if (!restaurant) {
       return NextResponse.json({ success: false, error: 'Associated restaurant not found' }, { status: 404 });
+    }
+
+    const hoursCheck = await checkRestaurantOperatingHours(staff.restaurant_id);
+    if (!hoursCheck.isWithinOperatingHours) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: 'OUTSIDE_OPERATING_HOURS',
+          error: 'Staff login is unavailable outside operating hours',
+        },
+        { status: 403 }
+      );
     }
 
     const token = await generateAccessToken({

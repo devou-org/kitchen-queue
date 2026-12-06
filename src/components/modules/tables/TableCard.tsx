@@ -1,7 +1,66 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Users, QrCode, Trash2, ShoppingBag, Edit2, Utensils, Merge, Unlink, MoreVertical, Check } from 'lucide-react';
+import { QrCode, Trash2, ShoppingBag, Edit2, Utensils, Merge, Unlink, MoreVertical, Check } from 'lucide-react';
 import { RestaurantTable } from '@/modules/tables/tables.repository';
 import { formatPrice } from '@/lib/format';
+
+export function formatElapsedTime(startTime: string | Date, nowMs: number): string {
+  const startMs = new Date(startTime).getTime();
+  if (Number.isNaN(startMs)) return '00:00:00';
+  const totalSeconds = Math.max(0, Math.floor((nowMs - startMs) / 1000));
+  const hrs = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  return [hrs, mins, secs].map((v) => String(v).padStart(2, '0')).join(':');
+}
+
+export function getEarliestOrderStartTime(orders: any[]): string | null {
+  let earliestMs = Infinity;
+  let earliestStr: string | null = null;
+  for (const o of orders || []) {
+    const raw = o?.pending_at || o?.created_at;
+    if (!raw) continue;
+    const ms = new Date(raw).getTime();
+    if (!Number.isNaN(ms) && ms < earliestMs) {
+      earliestMs = ms;
+      earliestStr = String(raw);
+    }
+  }
+  return earliestStr;
+}
+
+export function TableRunningTimer({ startTime }: { startTime: string | null }) {
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!startTime) return;
+    setNowMs(Date.now());
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [startTime]);
+
+  if (!startTime) return null;
+
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        padding: '2px 7px',
+        borderRadius: '6px',
+        fontSize: '11.5px',
+        fontWeight: 700,
+        fontVariantNumeric: 'tabular-nums',
+        background: '#FFF7ED',
+        color: '#C2410C',
+        border: '1px solid #FED7AA',
+        flexShrink: 0,
+        lineHeight: 1.3,
+      }}
+    >
+      {formatElapsedTime(startTime, nowMs)}
+    </span>
+  );
+}
 
 interface TableCardProps {
   table: RestaurantTable;
@@ -255,6 +314,7 @@ export function TableCard({
 
   const remainingSeats = isOccupied ? Math.max(0, capacity - seatedGuests) : capacity;
   const combinedTotal = activeOrders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);
+  const runningStartTime = isOccupied && !joinedCardPosition ? getEarliestOrderStartTime(activeOrders) : null;
 
   const handleCardClick = () => {
     if (isMergeSelectionMode && onSelectForMerge && !isMergeSource) {
@@ -294,8 +354,11 @@ export function TableCard({
       style={{
         background: '#FFFFFF',
         borderRadius: cardBorderRadius,
-        border: cardBorder,
-        borderLeft: (joinedCardPosition === 'right' || joinedCardPosition === 'middle') ? '1px dashed #CBD5E1' : undefined,
+        borderTop: cardBorder,
+        borderRight: cardBorder,
+        borderBottom: cardBorder,
+        borderLeft: (joinedCardPosition === 'right' || joinedCardPosition === 'middle') ? '1px dashed #CBD5E1' : cardBorder,
+        minWidth: 0,
         boxShadow: joinedCardPosition ? 'none' : (isMergeSource || isMergeTarget)
           ? `0 0 0 3px ${primaryColor}25, 0 8px 20px rgba(0, 0, 0, 0.08)`
           : isMerged
@@ -604,21 +667,19 @@ export function TableCard({
         onTakeOrder={!isMergeSelectionMode && onTakeOrder && !isSecondaryMerged ? () => onTakeOrder(table) : undefined}
       />
 
-      {/* Plain Text Capacity & Free Seats Display */}
+      {/* Running Timer (when occupied) & Free Seats Display */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           fontSize: joinedCardPosition ? '11.5px' : '13px',
-          padding: joinedCardPosition ? '0 2px' : '2px 4px'
+          padding: joinedCardPosition ? '0 2px' : '2px 4px',
+          minHeight: '22px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: joinedCardPosition ? '4px' : '6px', color: '#475569' }}>
-          <Users size={joinedCardPosition ? 13 : 15} color={primaryColor} />
-          <span>
-            Capacity: <strong>{capacity}</strong>
-          </span>
+        <div>
+          {runningStartTime ? <TableRunningTimer startTime={runningStartTime} /> : null}
         </div>
 
         <span style={{ fontSize: joinedCardPosition ? '11.5px' : '13px', fontWeight: 700, color: remainingSeats > 0 ? (isOccupied ? '#EA580C' : '#16A34A') : '#DC2626' }}>

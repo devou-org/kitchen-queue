@@ -17,6 +17,7 @@ import RecentBillingOperations from '@/components/billing/RecentBillingOperation
 import { AdminContentWrapper } from '@/components/AdminContentWrapper';
 import { AdminPageHeader } from '@/components/AdminPageHeader';
 import { LayoutMaximizeToggle } from '@/components/LayoutMaximizeToggle';
+import { formatDate } from '@/lib/format';
 
 interface BillingData {
   restaurant: {
@@ -196,15 +197,6 @@ export default function BillingPage() {
       return `Until ${new Date(txDateTo).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`;
     }
     return 'All Time Total Accrued';
-  };
-
-  const formatDate = (dateStr: string | null) => {
-    if (!dateStr) return 'N/A';
-    return new Date(dateStr).toLocaleDateString('en-IN', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric'
-    });
   };
 
   const getStatusColor = (status: string) => {
@@ -470,8 +462,8 @@ export default function BillingPage() {
                     const start = new Date(summary.year, summary.month - 1, cycleDay);
                     const end = new Date(start);
                     end.setMonth(end.getMonth() + 1);
-                    const startStr = start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-                    const endStr = end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+                    const startStr = formatDate(start);
+                    const endStr = formatDate(end);
                     const cycleName = `${startStr} to ${endStr}`;
                     return (
                       <tr key={summary.id} style={{ borderBottom: '1px solid #f3f4f6', color: '#374151' }}>
