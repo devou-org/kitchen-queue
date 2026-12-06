@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter, useParams } from 'next/navigation';
 import { toast, Toaster } from 'react-hot-toast';
 import { useRestaurant, invalidateRestaurantCache } from '@/hooks/useRestaurant';
@@ -104,6 +105,11 @@ export default function AdminSettings() {
   const slug = params?.slug as string;
   const { restaurant, loading, refresh } = useRestaurant();
   const [saving, setSaving] = useState(false);
+  const [portalMounted, setPortalMounted] = useState(false);
+
+  useEffect(() => {
+    setPortalMounted(true);
+  }, []);
 
   // Standalone plans (Digital Menu & Queue Management) do not need kitchen workflows or hardware auto-printing
   const isStandalone = restaurant?.selected_product === 'DIGITAL_MENU' ||
@@ -296,7 +302,6 @@ export default function AdminSettings() {
       openingTime !== savedSnapshot.openingTime ||
       closingTime !== savedSnapshot.closingTime ||
       rolloverTime !== savedSnapshot.rolloverTime ||
-      isServiceOnline !== savedSnapshot.isServiceOnline ||
       city !== savedSnapshot.city ||
       state !== savedSnapshot.state ||
       country !== savedSnapshot.country ||
@@ -307,7 +312,7 @@ export default function AdminSettings() {
     savedSnapshot,
     name, phone, addressStreet, addressCity, addressState, addressZip, addressCountry,
     logoUrl, primaryColor, secondaryColor, menuLayout, kitchenMode, menuTitle, menuDescription,
-    timezone, openingTime, closingTime, rolloverTime, isServiceOnline,
+    timezone, openingTime, closingTime, rolloverTime,
     city, state, country, latitude, longitude,
   ]);
 
@@ -1534,16 +1539,16 @@ export default function AdminSettings() {
       </div>
 
       {/* Floating On-Screen Alert Banner for Unsaved Changes */}
-      {hasUnsavedChanges && !pendingNavigationUrl && (
+      {portalMounted && hasUnsavedChanges && !pendingNavigationUrl && createPortal(
         <div
           role="alert"
           style={{
             position: 'fixed',
-            bottom: '20px',
+            bottom: '16px',
             left: '50%',
             transform: 'translateX(-50%)',
-            zIndex: 950,
-            width: 'calc(100% - 32px)',
+            zIndex: 9990,
+            width: 'calc(100% - 24px)',
             maxWidth: '640px',
             backgroundColor: '#FFFFFF',
             color: '#0F172A',
@@ -1557,6 +1562,7 @@ export default function AdminSettings() {
             justifyContent: 'space-between',
             gap: '12px',
             flexWrap: 'wrap',
+            boxSizing: 'border-box',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 220px' }}>
@@ -1633,22 +1639,25 @@ export default function AdminSettings() {
               {saving ? 'Applying...' : 'Apply Changes'}
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Navigation Guard Modal when leaving Settings with unsaved changes */}
-      {pendingNavigationUrl && (
+      {portalMounted && pendingNavigationUrl && createPortal(
         <div
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 1100,
+            zIndex: 9999,
             backgroundColor: 'rgba(15, 23, 42, 0.55)',
             backdropFilter: 'blur(3px)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             padding: '16px',
+            overflowY: 'auto',
+            boxSizing: 'border-box',
           }}
         >
           <div
@@ -1657,6 +1666,10 @@ export default function AdminSettings() {
             style={{
               width: '100%',
               maxWidth: '420px',
+              maxHeight: 'calc(100dvh - 32px)',
+              overflowY: 'auto',
+              margin: 'auto',
+              boxSizing: 'border-box',
               backgroundColor: '#FFFFFF',
               borderRadius: '14px',
               padding: '22px',
@@ -1783,7 +1796,8 @@ export default function AdminSettings() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </AdminContentWrapper>
   );
