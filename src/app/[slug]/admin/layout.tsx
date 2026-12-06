@@ -102,6 +102,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
       try {
         const res = await fetch(`/api/admin/settings?slug=${encodeURIComponent(String(slug || ''))}`, {
           cache: 'no-store',
+          headers: slug ? { 'x-restaurant-slug': String(slug) } : undefined,
         });
         const data = await res.json();
         if (!cancelled && data.success && data.isOperatingHours === false) {

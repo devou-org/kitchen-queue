@@ -56,6 +56,47 @@ export default function AdminTablesPage() {
   const [tableToUnmerge, setTableToUnmerge] = useState<RestaurantTable | null>(null);
   const [unmergingTable, setUnmergingTable] = useState(false);
   const [posOrderTarget, setPosOrderTarget] = useState<{ tableNumber: string; merged?: string } | null>(null);
+  const [posLeftOffset, setPosLeftOffset] = useState<number>(190);
+
+  useEffect(() => {
+    if (!posOrderTarget || typeof window === 'undefined') return;
+
+    const updateOffset = () => {
+      if (window.innerWidth <= 768) {
+        setPosLeftOffset(0);
+        return;
+      }
+      const sidebar = document.querySelector('.sidebar') as HTMLElement | null;
+      if (!sidebar) {
+        setPosLeftOffset(0);
+        return;
+      }
+      const rect = sidebar.getBoundingClientRect();
+      setPosLeftOffset(Math.max(0, Math.round(rect.right)));
+    };
+
+    updateOffset();
+    window.addEventListener('resize', updateOffset);
+
+    const sidebar = document.querySelector('.sidebar') as HTMLElement | null;
+    const resizeObserver = sidebar && typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(updateOffset)
+      : null;
+    if (sidebar && resizeObserver) resizeObserver.observe(sidebar);
+
+    const mutationObserver = sidebar && typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(updateOffset)
+      : null;
+    if (sidebar && mutationObserver) {
+      mutationObserver.observe(sidebar, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    return () => {
+      window.removeEventListener('resize', updateOffset);
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+    };
+  }, [posOrderTarget]);
 
   const router = useRouter();
   const selectedTable = selectedTableId ? (tables.find(t => t.id === selectedTableId) || null) : null;
@@ -1399,45 +1440,37 @@ export default function AdminTablesPage() {
         loading={unmergingTable}
       />
 
-      {/* In-Tab POS Ordering Modal (full workspace width, portaled to body) */}
+      {/* In-Tab POS Ordering Modal (flush to sidebar right edge; sidebar remains clickable) */}
       {posOrderTarget && typeof document !== 'undefined' && createPortal(
-        <>
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              zIndex: 9998,
-              background: 'rgba(15, 23, 42, 0.45)',
-              backdropFilter: 'blur(3px)',
+        <div
+          className="tables-pos-modal-card"
+          style={{
+            position: 'fixed',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: `${posLeftOffset}px`,
+            zIndex: posLeftOffset === 0 ? 45 : 55,
+            background: '#FFFFFF',
+            borderRadius: 0,
+            border: 'none',
+            overflow: 'hidden',
+            display: 'flex',
+            flexDirection: 'column',
+            transition: 'left 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+          }}
+        >
+          <POSWorkspace
+            embedded
+            initialTable={posOrderTarget.tableNumber}
+            initialMerged={posOrderTarget.merged}
+            onClose={() => setPosOrderTarget(null)}
+            onOrderCreated={() => {
+              fetchTables(false);
+              setPosOrderTarget(null);
             }}
-            onClick={() => setPosOrderTarget(null)}
           />
-          <div className="tables-pos-modal-card">
-            <POSWorkspace
-              embedded
-              initialTable={posOrderTarget.tableNumber}
-              initialMerged={posOrderTarget.merged}
-              onClose={() => setPosOrderTarget(null)}
-              onOrderCreated={() => {
-                fetchTables(false);
-                setPosOrderTarget(null);
-              }}
-            />
-          </div>
-          <style jsx global>{`
-            .tables-pos-modal-card {
-              position: fixed;
-              inset: 0;
-              z-index: 9999;
-              background: #FFFFFF;
-              border-radius: 0;
-              border: none;
-              overflow: hidden;
-              display: flex;
-              flex-direction: column;
-            }
-          `}</style>
-        </>,
+        </div>,
         document.body
       )}
     </AdminContentWrapper>
