@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Users, QrCode, Trash2, ShoppingBag, Edit2, Utensils, Merge, Unlink, MoreVertical, Check } from 'lucide-react';
+import { QrCode, Trash2, ShoppingBag, Edit2, Utensils, Merge, Unlink, MoreVertical, Check } from 'lucide-react';
 import { RestaurantTable } from '@/modules/tables/tables.repository';
 import { formatPrice } from '@/lib/format';
 
@@ -354,8 +354,11 @@ export function TableCard({
       style={{
         background: '#FFFFFF',
         borderRadius: cardBorderRadius,
-        border: cardBorder,
-        borderLeft: (joinedCardPosition === 'right' || joinedCardPosition === 'middle') ? '1px dashed #CBD5E1' : undefined,
+        borderTop: cardBorder,
+        borderRight: cardBorder,
+        borderBottom: cardBorder,
+        borderLeft: (joinedCardPosition === 'right' || joinedCardPosition === 'middle') ? '1px dashed #CBD5E1' : cardBorder,
+        minWidth: 0,
         boxShadow: joinedCardPosition ? 'none' : (isMergeSource || isMergeTarget)
           ? `0 0 0 3px ${primaryColor}25, 0 8px 20px rgba(0, 0, 0, 0.08)`
           : isMerged
@@ -414,9 +417,6 @@ export function TableCard({
               {titleText}
             </h3>
           ) : null}
-
-          {/* Minimal Running Timer (only when table is occupied/running) */}
-          {runningStartTime && <TableRunningTimer startTime={runningStartTime} />}
 
           {/* Small Merged badge (only 1 badge shown on the joined pair) */}
           {showMergedBadge && (
@@ -667,21 +667,19 @@ export function TableCard({
         onTakeOrder={!isMergeSelectionMode && onTakeOrder && !isSecondaryMerged ? () => onTakeOrder(table) : undefined}
       />
 
-      {/* Plain Text Capacity & Free Seats Display */}
+      {/* Running Timer (when occupied) & Free Seats Display */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           fontSize: joinedCardPosition ? '11.5px' : '13px',
-          padding: joinedCardPosition ? '0 2px' : '2px 4px'
+          padding: joinedCardPosition ? '0 2px' : '2px 4px',
+          minHeight: '22px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: joinedCardPosition ? '4px' : '6px', color: '#475569' }}>
-          <Users size={joinedCardPosition ? 13 : 15} color={primaryColor} />
-          <span>
-            Capacity: <strong>{capacity}</strong>
-          </span>
+        <div>
+          {runningStartTime ? <TableRunningTimer startTime={runningStartTime} /> : null}
         </div>
 
         <span style={{ fontSize: joinedCardPosition ? '11.5px' : '13px', fontWeight: 700, color: remainingSeats > 0 ? (isOccupied ? '#EA580C' : '#16A34A') : '#DC2626' }}>

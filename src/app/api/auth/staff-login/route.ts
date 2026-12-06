@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
         {
           success: false,
           code: 'OUTSIDE_OPERATING_HOURS',
-          error: `Staff login is restricted outside operating hours${hoursCheck.formattedRange ? ` (${hoursCheck.formattedRange})` : ''}. Please contact your restaurant admin.`,
+          error: 'Staff login is unavailable outside operating hours',
         },
         { status: 403 }
       );

@@ -111,7 +111,7 @@ export class TablesRepository {
                 'discount_amount', o.discount_amount,
                'pending_at', o.pending_at,
                'preparing_at', o.preparing_at,
-               'ready_at', o.ready_at,
+               'served_at', o.served_at,
                'paid_at', o.paid_at,
                'created_at', o.created_at,
                'items', COALESCE(items_sub.items_json, '[]'::json)

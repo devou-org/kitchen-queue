@@ -2495,7 +2495,6 @@ export async function updateOrderStatus(restaurantId: string, id: string, status
   let timestampSet = '';
   if (status === 'PENDING') timestampSet = ', pending_at = COALESCE(pending_at, CURRENT_TIMESTAMP)';
   else if (status === 'PREPARING') timestampSet = ', preparing_at = COALESCE(preparing_at, CURRENT_TIMESTAMP)';
-  else if (status === 'READY') timestampSet = ', ready_at = COALESCE(ready_at, CURRENT_TIMESTAMP)';
   else if (status === 'SERVED') timestampSet = ', served_at = COALESCE(served_at, CURRENT_TIMESTAMP)';
   else if (status === 'CLOSED') timestampSet = ', closed_at = COALESCE(closed_at, CURRENT_TIMESTAMP), served_at = COALESCE(served_at, CURRENT_TIMESTAMP), running_duration_seconds = COALESCE(running_duration_seconds, GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(closed_at, CURRENT_TIMESTAMP) - COALESCE(pending_at, created_at))))::int))';
   else if (status === 'CANCELLED' || status === 'EXPIRED') timestampSet = ', is_paid = false, paid_at = NULL';
@@ -2644,6 +2643,8 @@ export async function completeOrderAndBill(restaurantId: string, id: string, sta
           total_price = CASE WHEN $10::numeric IS NOT NULL THEN $10::numeric ELSE total_price END,
           subtotal = CASE WHEN $10::numeric IS NOT NULL AND (gst_type IS NULL OR gst_type = 'NONE') THEN $10::numeric ELSE subtotal END,
           paid_at = CASE WHEN $2 = true AND paid_at IS NULL THEN NOW() WHEN $2 = false THEN NULL ELSE paid_at END,
+          pending_at = CASE WHEN $1::varchar = 'PENDING' AND pending_at IS NULL THEN NOW() ELSE pending_at END,
+          preparing_at = CASE WHEN $1::varchar = 'PREPARING' AND preparing_at IS NULL THEN NOW() ELSE preparing_at END,
           closed_at = CASE WHEN $1::varchar = 'CLOSED' AND closed_at IS NULL THEN NOW() ELSE closed_at END,
           served_at = CASE WHEN ($1::varchar = 'SERVED' OR $1::varchar = 'CLOSED') AND served_at IS NULL THEN NOW() ELSE served_at END,
           running_duration_seconds = CASE
@@ -2653,7 +2654,7 @@ export async function completeOrderAndBill(restaurantId: string, id: string, sta
           END,
           updated_at = NOW()
       WHERE restaurant_id = $7 AND id = $8
-      RETURNING id, status, table_number, updated_at, customer_name, phone, total_price, subtotal, is_paid, notes, party_size, ticket_number, created_at, payment_method, payment_split, paid_at, served_at, closed_at, running_duration_seconds
+      RETURNING id, status, table_number, updated_at, customer_name, phone, total_price, subtotal, is_paid, notes, party_size, ticket_number, created_at, payment_method, payment_split, pending_at, preparing_at, served_at, closed_at, paid_at, running_duration_seconds
     `, [nextStatus, nextIsPaid, nextTableNumber, nextTableId, nextTableSessionId, paymentMethod || null, restaurantId, id, splitJson, splitTotal]);
 
     const updatedOrder = updateRes.rows[0];
@@ -3423,7 +3424,7 @@ export async function getDailyAnalytics(restaurantId: string, dateFrom: string, 
           ELSE orders.total_price
         END
       ), 0) as revenue,
-      AVG(EXTRACT(EPOCH FROM (updated_at - created_at))) as avg_wait_time,
+      AVG(EXTRACT(EPOCH FROM (COALESCE(served_at, closed_at, updated_at) - COALESCE(pending_at, created_at)))) as avg_wait_time,
       MODE() WITHIN GROUP (ORDER BY EXTRACT(HOUR FROM created_at)) as peak_hour
     FROM orders WHERE restaurant_id = ${restaurantId}
       AND business_date BETWEEN ${dateFrom} AND ${dateTo}

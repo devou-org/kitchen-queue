@@ -2,6 +2,7 @@ export interface AuthResponse {
   success: boolean;
   message?: string;
   error?: string;
+  code?: string;
   otp_token?: string;
   token?: string;
   user?: {

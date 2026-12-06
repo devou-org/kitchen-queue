@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { generateAccessToken, generateRefreshToken } from '@/lib/auth';
 import { jwtVerify } from 'jose';
 import sql from '@/lib/db';
+import { checkRestaurantOperatingHours } from '@/lib/operating-hours';
 
 const JWT_SECRET = new TextEncoder().encode(
   process.env.JWT_SECRET || 'fallback-secret-change-in-production-32chars!!'
@@ -156,6 +157,25 @@ export async function POST(request: NextRequest) {
     `;
     const staff = staffRows[0];
     if (staff) {
+      if (staff.restaurant_id) {
+        const hoursCheck = await checkRestaurantOperatingHours(staff.restaurant_id);
+        if (!hoursCheck.isWithinOperatingHours) {
+          const deniedRes = NextResponse.json(
+            {
+              success: false,
+              code: 'OUTSIDE_OPERATING_HOURS',
+              error: 'Staff login is unavailable outside operating hours',
+            },
+            { status: 403 }
+          );
+          deniedRes.cookies.delete('admin_token');
+          deniedRes.cookies.delete('staff_token');
+          deniedRes.cookies.delete('admin_logged_in');
+          deniedRes.cookies.delete('admin_refresh_token');
+          return deniedRes;
+        }
+      }
+
       let permissions: string[] = [];
       if (staff.role_permissions) {
         permissions = Array.isArray(staff.role_permissions)
