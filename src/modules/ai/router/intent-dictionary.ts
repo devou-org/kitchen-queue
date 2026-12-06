@@ -42,13 +42,17 @@ export const MODULE_INTENT_RULES: ModuleKeywordRule[] = [
     priority: 10,
     keywords: [
       'pending order', 'pending orders', 'active order', 'active orders',
-      'order status', 'ticket', 'orders from today', 'today orders', 'find order'
+      'order status', 'ticket', 'orders from today', 'today orders', 'find order',
+      'wait time', 'waiting time', 'prep time', 'preparation time', 'kitchen efficiency',
+      'bottleneck', 'delayed order', 'on-time', 'order timing', 'serving time', 'completion time'
     ],
     patterns: [
       /\b(pending|active|open|ready|preparing|cancelled)\s*orders?\b/i,
       /\border\s*(status|#?\d+)\b/i,
       /\bticket\s*#?\d+\b/i,
-      /\borders?\s*(from\s*)?today\b/i
+      /\borders?\s*(from\s*)?today\b/i,
+      /\b(wait|waiting|prep|preparation|serving|completion|processing)\s*times?\b/i,
+      /\bkitchen\s*(efficiency|bottleneck|delay|delays|speed)\b/i
     ]
   },
   {

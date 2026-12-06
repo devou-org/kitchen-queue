@@ -19,9 +19,10 @@ export class AIModuleRouter {
     message: string;
     history?: Array<{ role: string; content: string }>;
     generateUrl: string;
+    signal?: AbortSignal;
   }): Promise<ModuleRoutingResult> {
     const startTime = Date.now();
-    const { message, history = [], generateUrl } = params;
+    const { message, history = [], generateUrl, signal } = params;
     const availableModules = this.registry.getAllModuleNames();
     const moduleCatalog = availableModules
       .map((name) => {
@@ -50,6 +51,8 @@ Respond ONLY with JSON: {"modules":["..."],"needsMutation":false}`;
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 3500);
+      const onExternalAbort = () => controller.abort();
+      signal?.addEventListener('abort', onExternalAbort, { once: true });
       const res = await fetch(generateUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -62,7 +65,10 @@ Respond ONLY with JSON: {"modules":["..."],"needsMutation":false}`;
             responseMimeType: 'application/json',
           },
         }),
-      }).finally(() => clearTimeout(timeout));
+      }).finally(() => {
+        clearTimeout(timeout);
+        signal?.removeEventListener('abort', onExternalAbort);
+      });
 
       if (res.ok) {
         const json = await res.json();

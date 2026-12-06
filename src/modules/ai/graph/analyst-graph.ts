@@ -1,9 +1,10 @@
-import { Annotation, END, START, StateGraph } from '@langchain/langgraph';
+import { Annotation, END, START, StateGraph, LangGraphRunnableConfig } from '@langchain/langgraph';
 import type { GeminiContent } from '../ai.service';
 import type { AIModuleRegistry } from '../registry/ai-module.registry';
 import type { RestaurantAccessProfile } from '../security/ai-access-control.service';
 import { classifyAIError } from '../errors/ai-error-handler';
 import type { AIStreamEvent } from '../ai-analyst.service';
+import { postgresCheckpointer } from './postgres-checkpointer';
 
 export interface ExecutedToolCall {
   name: string;
@@ -14,6 +15,39 @@ export interface ExecutedToolCall {
 export interface PendingToolCall {
   name: string;
   args: Record<string, any>;
+}
+
+const MUTATING_TOOLS = new Set([
+  'createProduct',
+  'updateProduct',
+  'deleteProduct',
+  'createCategory',
+  'deleteCategory',
+  'updateIngredientStock',
+  'createExpense',
+  'deleteExpense',
+]);
+
+const HEAVY_ANALYTICS_TOOLS = new Set([
+  'getSalesSummary',
+  'getSalesTrend',
+  'getHourlySales',
+  'getTopProducts',
+  'getBottomProducts',
+  'getCategoryPerformance',
+  'comparePeriods',
+  'getFinanceSummary',
+  'listFinanceTransactions',
+  'getTablePerformance',
+  'getTopTablesByRevenue',
+  'getBottomTablesByRevenue',
+  'getRevenuePerTableHour',
+  'getTableOperationsInsights',
+  'getOrderAndKitchenTimingAnalytics',
+]);
+
+function getToolTimeoutMs(name: string): number {
+  return HEAVY_ANALYTICS_TOOLS.has(name) ? 12000 : 5500;
 }
 
 const TOOL_USER_LABELS: Record<string, { running: string; completed: string; failed: string }> = {
@@ -55,6 +89,8 @@ const TOOL_USER_LABELS: Record<string, { running: string; completed: string; fai
   getTableUtilization: { running: 'Reviewing table utilization', completed: 'Reviewed table utilization', failed: 'Could not review table utilization' },
   getTableUsageByHour: { running: 'Checking hourly table usage', completed: 'Checked hourly table usage', failed: 'Could not check hourly table usage' },
   getTablePerformance: { running: 'Reviewing table performance', completed: 'Reviewed table performance', failed: 'Could not review table performance' },
+  getTableOperationsInsights: { running: 'Analyzing table & occupancy timing', completed: 'Analyzed table & occupancy timing', failed: 'Could not analyze table timing' },
+  getOrderAndKitchenTimingAnalytics: { running: 'Analyzing order & kitchen timing', completed: 'Analyzed order & kitchen timing', failed: 'Could not analyze order timing' },
   getTopTablesByRevenue: { running: 'Finding top-earning tables', completed: 'Found top-earning tables', failed: 'Could not find top-earning tables' },
   getBottomTablesByRevenue: { running: 'Finding lowest-earning tables', completed: 'Found lowest-earning tables', failed: 'Could not find lowest-earning tables' },
   getTableCapacityPerformance: { running: 'Checking seating efficiency', completed: 'Checked seating efficiency', failed: 'Could not check seating efficiency' },
@@ -98,6 +134,10 @@ export const AnalystGraphAnnotation = Annotation.Root({
     reducer: (_, next) => next,
     default: () => '',
   }),
+  streamedTokens: Annotation<boolean>({
+    reducer: (_, next) => next,
+    default: () => false,
+  }),
   iterations: Annotation<number>({
     reducer: (_, next) => next,
     default: () => 0,
@@ -126,66 +166,197 @@ export interface AnalystGraphContext {
   systemInstructionBase: string;
   maxIterations?: number;
   registry: AIModuleRegistry;
-  emit: (event: AIStreamEvent) => void;
+  signal?: AbortSignal;
 }
 
-async function fetchGeminiWithRetry(url: string, body: any, maxRetries = 3): Promise<any> {
-  let response: Response | null = null;
-  let retries = 0;
+function toStreamUrl(generateUrl: string): string {
+  return generateUrl.replace(':generateContent', ':streamGenerateContent') + '&alt=sse';
+}
 
-  while (retries <= maxRetries) {
-    response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (response.ok) break;
-    if ((response.status === 503 || response.status === 429) && retries < maxRetries) {
-      retries++;
-      await new Promise((r) => setTimeout(r, 1000 * retries));
-    } else {
+function getRetryDelayMs(retryAfterHeader: string | null, attempt: number): number {
+  if (retryAfterHeader) {
+    const secs = Number(retryAfterHeader);
+    if (!Number.isNaN(secs) && secs > 0) {
+      return Math.min(10000, secs * 1000);
+    }
+    const dateMs = Date.parse(retryAfterHeader);
+    if (!Number.isNaN(dateMs)) {
+      return Math.min(10000, Math.max(250, dateMs - Date.now()));
+    }
+  }
+  const base = Math.min(8000, 500 * Math.pow(2, attempt));
+  const jitter = Math.floor(Math.random() * 250);
+  return base + jitter;
+}
+
+async function fetchGeminiStreamWithRetry(
+  generateUrl: string,
+  body: any,
+  onTextToken?: (text: string) => void,
+  signal?: AbortSignal,
+  maxRetries = 3
+): Promise<{
+  text: string;
+  functionCallParts: any[];
+  rawParts: any[];
+  promptTokenCount: number;
+  candidatesTokenCount: number;
+}> {
+  const streamUrl = toStreamUrl(generateUrl);
+  let response: Response | null = null;
+  let lastError: any = null;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+
+    try {
+      response = await fetch(streamUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal,
+      });
+
+      if (response.ok) break;
+
+      if ((response.status === 503 || response.status === 429) && attempt < maxRetries) {
+        const delayMs = getRetryDelayMs(response.headers.get('retry-after'), attempt);
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
       break;
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || signal?.aborted) {
+        throw err;
+      }
+      lastError = err;
+      if (attempt < maxRetries) {
+        const delayMs = getRetryDelayMs(null, attempt);
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+      throw err;
     }
   }
 
-  if (!response || !response.ok) {
-    const errText = response ? await response.text() : 'No response';
-    throw new Error(`Gemini API returned status ${response?.status}: ${errText}`);
+  if (!response) {
+    throw lastError || new Error('Gemini API request failed with no response.');
   }
 
-  return response.json();
+  if (!response.ok) {
+    const errText = await response.text().catch(() => 'Unknown error');
+    throw new Error(`Gemini API returned status ${response.status}: ${errText}`);
+  }
+
+  if (!response.body) {
+    throw new Error('Gemini SSE stream returned no body.');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let fullText = '';
+  const functionCallParts: any[] = [];
+  const rawParts: any[] = [];
+  let promptTokenCount = 0;
+  let candidatesTokenCount = 0;
+
+  while (true) {
+    if (signal?.aborted) {
+      await reader.cancel().catch(() => {});
+      throw new DOMException('Aborted', 'AbortError');
+    }
+
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() || '';
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) continue;
+      const jsonStr = trimmed.slice(5).trim();
+      if (!jsonStr || jsonStr === '[DONE]') continue;
+
+      try {
+        const chunkJson = JSON.parse(jsonStr);
+        const usage = chunkJson.usageMetadata;
+        if (usage?.promptTokenCount) promptTokenCount = usage.promptTokenCount;
+        if (usage?.candidatesTokenCount) candidatesTokenCount = usage.candidatesTokenCount;
+
+        const parts = chunkJson.candidates?.[0]?.content?.parts || [];
+        for (const p of parts) {
+          rawParts.push(p);
+          if (p.functionCall) {
+            functionCallParts.push(p);
+          } else if (typeof p.text === 'string' && p.text.length > 0) {
+            fullText += p.text;
+            onTextToken?.(p.text);
+          }
+        }
+      } catch {
+        // Ignore partial/malformed SSE chunk
+      }
+    }
+  }
+
+  return {
+    text: fullText,
+    functionCallParts,
+    rawParts,
+    promptTokenCount,
+    candidatesTokenCount,
+  };
 }
 
 /**
  * Builds and compiles a LangGraph.js StateGraph for the Qdine AI Analyst
- * multi-turn Gemini tool-calling, deduplication, and synthesis workflow.
+ * multi-turn Gemini streaming, tool execution, deduplication, and synthesis workflow.
  */
 export function createAnalystGraph(ctx: AnalystGraphContext) {
   const maxIterations = ctx.maxIterations ?? 5;
 
-  const agentNode = async (state: AnalystGraphState): Promise<Partial<AnalystGraphState>> => {
+  const emitCustom = (config: LangGraphRunnableConfig | undefined, event: AIStreamEvent) => {
+    config?.writer?.(event);
+  };
+
+  const agentNode = async (
+    state: AnalystGraphState,
+    config?: LangGraphRunnableConfig
+  ): Promise<Partial<AnalystGraphState>> => {
     const nextIteration = state.iterations + 1;
+    let didStreamTokens = state.streamedTokens;
 
-    const resJson = await fetchGeminiWithRetry(ctx.generateUrl, {
-      contents: state.contents,
-      systemInstruction: { parts: [{ text: ctx.dynamicSystemInstruction }] },
-      tools: ctx.dynamicTools,
-      generationConfig: { maxOutputTokens: ctx.maxOutputTokens, temperature: 0.2 },
-    });
+    const result = await fetchGeminiStreamWithRetry(
+      ctx.generateUrl,
+      {
+        contents: state.contents,
+        systemInstruction: { parts: [{ text: ctx.dynamicSystemInstruction }] },
+        tools: ctx.dynamicTools,
+        generationConfig: { maxOutputTokens: ctx.maxOutputTokens, temperature: 0.2 },
+      },
+      (tokenText) => {
+        if (!didStreamTokens) {
+          emitCustom(config, { type: 'step', id: 'report', label: 'Preparing your answer', status: 'running' });
+          didStreamTokens = true;
+        }
+        emitCustom(config, { type: 'token', text: tokenText });
+      },
+      ctx.signal
+    );
 
-    const usage = resJson.usageMetadata || {};
-    const totalInputTokens = state.totalInputTokens + (usage.promptTokenCount || 0);
-    const totalOutputTokens = state.totalOutputTokens + (usage.candidatesTokenCount || 0);
+    const totalInputTokens = state.totalInputTokens + result.promptTokenCount;
+    const totalOutputTokens = state.totalOutputTokens + result.candidatesTokenCount;
 
-    const candidate = resJson.candidates?.[0];
-    const parts = candidate?.content?.parts || [];
-    const functionCallParts = parts.filter((p: any) => p.functionCall);
-
-    if (functionCallParts.length > 0) {
+    if (result.functionCallParts.length > 0) {
       const seenSet = new Set(state.seenToolSignatures);
       const freshCalls: PendingToolCall[] = [];
 
-      for (const part of functionCallParts) {
+      for (const part of result.functionCallParts) {
         const name = part.functionCall.name;
         const args = part.functionCall.args || {};
         const sig = `${name}::${JSON.stringify(args)}`;
@@ -198,6 +369,7 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
         return {
           iterations: nextIteration,
           pendingToolCalls: [],
+          streamedTokens: didStreamTokens,
           totalInputTokens,
           totalOutputTokens,
         };
@@ -205,38 +377,55 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
 
       return {
         iterations: nextIteration,
-        contents: [...state.contents, candidate.content],
+        contents: [
+          ...state.contents,
+          { role: 'model', parts: result.functionCallParts },
+        ],
         pendingToolCalls: freshCalls,
+        streamedTokens: didStreamTokens,
         totalInputTokens,
         totalOutputTokens,
       };
     }
 
-    const finalAnswer = parts.map((p: any) => p.text || '').join('');
     return {
       iterations: nextIteration,
-      finalAnswer,
+      finalAnswer: result.text,
       pendingToolCalls: [],
+      streamedTokens: didStreamTokens,
       totalInputTokens,
       totalOutputTokens,
     };
   };
 
-  const toolsNode = async (state: AnalystGraphState): Promise<Partial<AnalystGraphState>> => {
-    const newSignatures = [...state.seenToolSignatures];
+  const toolsNode = async (
+    state: AnalystGraphState,
+    config?: LangGraphRunnableConfig
+  ): Promise<Partial<AnalystGraphState>> => {
+    let nextSignatures = [...state.seenToolSignatures];
     const newConfirmations = [...state.pendingConfirmations];
+    let hasMutationInBatch = false;
 
     const toolResults = await Promise.all(
       state.pendingToolCalls.map(async (call, idx) => {
         const { name, args } = call;
-        newSignatures.push(`${name}::${JSON.stringify(args || {})}`);
+        if (MUTATING_TOOLS.has(name)) {
+          hasMutationInBatch = true;
+        }
+        nextSignatures.push(`${name}::${JSON.stringify(args || {})}`);
         const stepId = `tool-${state.iterations}-${idx}-${name}`;
-        ctx.emit({ type: 'step', id: stepId, label: getFriendlyToolLabel(name, 'running'), status: 'running' });
+        emitCustom(config, { type: 'step', id: stepId, label: getFriendlyToolLabel(name, 'running'), status: 'running' });
+
+        const timeoutMs = getToolTimeoutMs(name);
+        let timerId: ReturnType<typeof setTimeout> | undefined;
 
         try {
-          const timeoutPromise = new Promise((_, reject) =>
-            setTimeout(() => reject(new Error(`Tool ${name} execution timed out`)), 4500)
-          );
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            timerId = setTimeout(
+              () => reject(new Error(`TOOL_TIMEOUT:${name}:${timeoutMs}`)),
+              timeoutMs
+            );
+          });
 
           const rawResult = await Promise.race([
             ctx.registry.executeTool(name, args || {}, {
@@ -255,29 +444,48 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
 
           if (formattedResult?.confirmation_required) {
             newConfirmations.push(formattedResult);
-            ctx.emit({ type: 'confirmation', data: formattedResult });
+            emitCustom(config, { type: 'confirmation', data: formattedResult });
           }
 
-          ctx.emit({ type: 'step', id: stepId, label: getFriendlyToolLabel(name, 'completed'), status: 'completed' });
+          emitCustom(config, { type: 'step', id: stepId, label: getFriendlyToolLabel(name, 'completed'), status: 'completed' });
           return { name, args, success: true, result: formattedResult };
         } catch (toolErr: any) {
+          const isTimeout = String(toolErr?.message || '').startsWith('TOOL_TIMEOUT:');
           const classified = classifyAIError(toolErr);
-          ctx.emit({
+          const errorMsg = isTimeout
+            ? 'Tool timed out; data unavailable. Do not retry the same call.'
+            : classified.userMessage;
+
+          emitCustom(config, {
             type: 'step',
             id: stepId,
             label: getFriendlyToolLabel(name, 'failed'),
             status: 'error',
-            detail: classified.userMessage,
+            detail: errorMsg,
           });
           return {
             name,
             args,
             success: false,
-            result: { success: false, code: classified.code, error: classified.userMessage },
+            result: {
+              success: false,
+              code: isTimeout ? 'TIMEOUT' : classified.code,
+              error: errorMsg,
+            },
           };
+        } finally {
+          if (timerId) clearTimeout(timerId);
         }
       })
     );
+
+    // Invalidate read-only dedup cache if a mutation occurred in this batch
+    if (hasMutationInBatch) {
+      nextSignatures = nextSignatures.filter((sig) => {
+        const toolName = sig.split('::')[0];
+        return MUTATING_TOOLS.has(toolName);
+      });
+    }
 
     const updatedExecuted = [
       ...state.executedToolCalls,
@@ -301,19 +509,25 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
       contents: [...state.contents, functionResponseMessage],
       pendingToolCalls: [],
       executedToolCalls: updatedExecuted,
-      seenToolSignatures: newSignatures,
+      seenToolSignatures: nextSignatures,
       pendingConfirmations: newConfirmations,
     };
   };
 
-  const synthesizeNode = async (state: AnalystGraphState): Promise<Partial<AnalystGraphState>> => {
+  const synthesizeNode = async (
+    state: AnalystGraphState,
+    config?: LangGraphRunnableConfig
+  ): Promise<Partial<AnalystGraphState>> => {
     if (state.pendingConfirmations.length > 0) {
-      return { finalAnswer: 'Please review and confirm the requested operation below.' };
+      const msg = 'Please review and confirm the requested operation below.';
+      emitCustom(config, { type: 'step', id: 'report', label: 'Preparing your answer', status: 'running' });
+      emitCustom(config, { type: 'token', text: msg });
+      return { finalAnswer: msg, streamedTokens: true };
     }
 
-    let synthesized = '';
+    let didStreamTokens = state.streamedTokens;
     try {
-      const synthJson = await fetchGeminiWithRetry(
+      const synthResult = await fetchGeminiStreamWithRetry(
         ctx.generateUrl,
         {
           contents: [
@@ -326,21 +540,40 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
           systemInstruction: { parts: [{ text: ctx.systemInstructionBase }] },
           generationConfig: { maxOutputTokens: ctx.maxOutputTokens, temperature: 0.2 },
         },
+        (tokenText) => {
+          if (!didStreamTokens) {
+            emitCustom(config, { type: 'step', id: 'report', label: 'Preparing your answer', status: 'running' });
+            didStreamTokens = true;
+          }
+          emitCustom(config, { type: 'token', text: tokenText });
+        },
+        ctx.signal,
         1
       );
-      const usage = synthJson.usageMetadata || {};
-      const textParts = synthJson.candidates?.[0]?.content?.parts
-        ?.map((p: any) => p.text || '')
-        .join('');
-      if (textParts) synthesized = textParts;
+
+      const finalText = synthResult.text || 'Completed analysis using verified restaurant data.';
+      if (!didStreamTokens) {
+        emitCustom(config, { type: 'step', id: 'report', label: 'Preparing your answer', status: 'running' });
+        emitCustom(config, { type: 'token', text: finalText });
+        didStreamTokens = true;
+      }
 
       return {
-        finalAnswer: synthesized || 'Completed analysis using verified restaurant data.',
-        totalInputTokens: state.totalInputTokens + (usage.promptTokenCount || 0),
-        totalOutputTokens: state.totalOutputTokens + (usage.candidatesTokenCount || 0),
+        finalAnswer: finalText,
+        streamedTokens: didStreamTokens,
+        totalInputTokens: state.totalInputTokens + synthResult.promptTokenCount,
+        totalOutputTokens: state.totalOutputTokens + synthResult.candidatesTokenCount,
       };
-    } catch {
-      return { finalAnswer: 'Completed analysis using verified restaurant data.' };
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || ctx.signal?.aborted) {
+        throw err;
+      }
+      const fallbackText = 'Completed analysis using verified restaurant data.';
+      if (!didStreamTokens) {
+        emitCustom(config, { type: 'step', id: 'report', label: 'Preparing your answer', status: 'running' });
+        emitCustom(config, { type: 'token', text: fallbackText });
+      }
+      return { finalAnswer: fallbackText, streamedTokens: true };
     }
   };
 
@@ -366,6 +599,5 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
     })
     .addEdge('tools', 'agent')
     .addEdge('synthesize', END)
-    .compile();
+    .compile({ checkpointer: postgresCheckpointer });
 }
-

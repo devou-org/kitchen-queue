@@ -1,6 +1,7 @@
 import { IAIModule, AIModuleName, AIExecutionContext } from '../ai-module.interface';
 import { TABLES_TOOLS_DECLARATIONS } from './tables.declarations';
 import { TablesService } from '@/modules/tables/tables.service';
+import { OperationsAnalyticsService } from '../../services/operations-analytics.service';
 
 export class TablesAIModule implements IAIModule {
   readonly name: AIModuleName = 'tables';
@@ -34,6 +35,8 @@ export class TablesAIModule implements IAIModule {
         return await TablesService.getTableCapacityPerformance(restaurantId, args);
       case 'getRevenuePerTableHour':
         return await TablesService.getRevenuePerTableHour(restaurantId, args);
+      case 'getTableOperationsInsights':
+        return await OperationsAnalyticsService.getTableOperationsInsights(restaurantId, args || {});
       default:
         throw new Error(`Tool function "${functionName}" is not handled by TablesAIModule.`);
     }
