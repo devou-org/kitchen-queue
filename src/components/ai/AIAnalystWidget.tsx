@@ -5,10 +5,11 @@ import { useParams } from 'next/navigation';
 import {
   Bot, Send, Sparkles, Trash2, TrendingUp, ShoppingBag,
   Clock, AlertTriangle, Activity, Zap, RefreshCw, X, Maximize2, Minimize2,
-  ChevronRight, MessageSquare, User, Lock, ArrowUp
+  ChevronRight, MessageSquare, User, Lock, ArrowUp, Mic, MicOff, Loader2
 } from 'lucide-react';
 
 import { useRestaurant } from '@/hooks/useRestaurant';
+import { useVoiceToText } from '@/hooks/useVoiceToText';
 import { AICreditProgressBar, AICreditData } from './AICreditProgressBar';
 import { AgentTimeline, AgentStepItem } from './AgentTimeline';
 import { StructuredResponseRenderer } from './StructuredResponseRenderer';
@@ -194,6 +195,33 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
   const isCreditsExhausted = Boolean(
     creditData && (creditData.remaining_credits <= 0 || creditData.used_credits >= creditData.allocated_credits)
   );
+
+  const voicePrefixRef = useRef('');
+  const {
+    isListening,
+    isTranscribing,
+    isSupported: isVoiceSupported,
+    voiceError,
+    clearVoiceError,
+    toggleListening,
+  } = useVoiceToText({
+    slug: slugStr,
+    onTranscript: (text, isFinal) => {
+      const prefix = voicePrefixRef.current;
+      const combined = prefix ? `${prefix} ${text}` : text;
+      setInputMessage(combined);
+      if (isFinal) {
+        inputRef.current?.focus();
+      }
+    },
+  });
+
+  const handleToggleVoice = () => {
+    if (!isListening) {
+      voicePrefixRef.current = inputMessage.trim();
+    }
+    toggleListening();
+  };
 
   const handleSendMessage = async (textToSend?: string) => {
     if (isCreditsExhausted) {
@@ -760,13 +788,61 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
             padding: isExpanded ? '12px 24px 20px' : '10px 14px 14px',
             background: '#FFFFFF',
           }}>
+            {(isListening || isTranscribing || voiceError) && (
+              <div
+                style={{
+                  maxWidth: isExpanded ? '720px' : '100%',
+                  margin: '0 auto 8px',
+                  padding: '6px 12px',
+                  borderRadius: '10px',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  background: voiceError ? '#FEF2F2' : '#EFF6FF',
+                  color: voiceError ? '#DC2626' : '#1D4ED8',
+                  border: voiceError ? '1px solid #FECACA' : '1px solid #BFDBFE',
+                }}
+              >
+                <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  {isListening && (
+                    <span
+                      style={{
+                        width: '8px',
+                        height: '8px',
+                        borderRadius: '50%',
+                        background: '#EF4444',
+                        display: 'inline-block',
+                      }}
+                    />
+                  )}
+                  {isTranscribing
+                    ? 'Transcribing voice query...'
+                    : isListening
+                      ? 'Listening... Speak your question (click mic to stop)'
+                      : voiceError}
+                </span>
+                {voiceError && (
+                  <button
+                    type="button"
+                    onClick={clearVoiceError}
+                    style={{ background: 'none', border: 'none', color: '#DC2626', cursor: 'pointer', padding: 0 }}
+                    aria-label="Dismiss voice error"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+            )}
             <div
               onClick={() => inputRef.current?.focus()}
               style={{
                 maxWidth: isExpanded ? '720px' : '100%',
                 margin: '0 auto',
                 borderRadius: '20px',
-                border: '1px solid #E2E8F0',
+                border: isListening ? '1.5px solid #EF4444' : '1px solid #E2E8F0',
                 background: isCreditsExhausted ? '#F1F5F9' : '#F8FAFC',
                 padding: '12px 14px',
                 display: 'flex',
@@ -782,7 +858,13 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                 value={inputMessage}
                 onChange={(e) => setInputMessage(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && !isCreditsExhausted && handleSendMessage()}
-                placeholder={isCreditsExhausted ? 'Credits used fully. Contact admin for credits.' : 'Ask Qdine AI...'}
+                placeholder={
+                  isCreditsExhausted
+                    ? 'Credits used fully. Contact admin for credits.'
+                    : isListening
+                      ? 'Listening... speak now'
+                      : 'Ask Qdine AI...'
+                }
                 disabled={loading || isCreditsExhausted}
                 style={{
                   width: '100%',
@@ -810,27 +892,63 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                   @ {restaurant?.name || 'Restaurant'}
                 </span>
 
-                <button
-                  onClick={() => handleSendMessage()}
-                  disabled={loading || !inputMessage.trim() || isCreditsExhausted}
-                  style={{
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '50%',
-                    background: loading || !inputMessage.trim() || isCreditsExhausted ? '#CBD5E1' : primaryColor,
-                    color: '#FFFFFF',
-                    border: 'none',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    cursor: loading || !inputMessage.trim() || isCreditsExhausted ? 'not-allowed' : 'pointer',
-                    transition: 'background 0.15s ease',
-                  }}
-                  title="Send"
-                  aria-label="Send"
-                >
-                  <ArrowUp size={16} />
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  {isVoiceSupported && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleVoice();
+                      }}
+                      disabled={loading || isCreditsExhausted || isTranscribing}
+                      style={{
+                        width: '32px',
+                        height: '32px',
+                        borderRadius: '50%',
+                        background: isListening ? '#EF4444' : '#FFFFFF',
+                        color: isListening ? '#FFFFFF' : '#475569',
+                        border: isListening ? 'none' : '1px solid #CBD5E1',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: loading || isCreditsExhausted || isTranscribing ? 'not-allowed' : 'pointer',
+                        transition: 'all 0.15s ease',
+                      }}
+                      title={isListening ? 'Stop Voice Input' : 'Voice Query (Speak)'}
+                      aria-label={isListening ? 'Stop Voice Input' : 'Voice Query'}
+                    >
+                      {isTranscribing ? (
+                        <Loader2 size={15} className="animate-spin" />
+                      ) : isListening ? (
+                        <MicOff size={15} />
+                      ) : (
+                        <Mic size={15} />
+                      )}
+                    </button>
+                  )}
+
+                  <button
+                    onClick={() => handleSendMessage()}
+                    disabled={loading || !inputMessage.trim() || isCreditsExhausted}
+                    style={{
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '50%',
+                      background: loading || !inputMessage.trim() || isCreditsExhausted ? '#CBD5E1' : primaryColor,
+                      color: '#FFFFFF',
+                      border: 'none',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: loading || !inputMessage.trim() || isCreditsExhausted ? 'not-allowed' : 'pointer',
+                      transition: 'background 0.15s ease',
+                    }}
+                    title="Send"
+                    aria-label="Send"
+                  >
+                    <ArrowUp size={16} />
+                  </button>
+                </div>
               </div>
             </div>
           </div>

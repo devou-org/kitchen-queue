@@ -76,12 +76,27 @@ export const MODULE_INTENT_RULES: ModuleKeywordRule[] = [
     ]
   },
   {
+    module: 'loyalty',
+    priority: 10,
+    keywords: [
+      'loyalty', 'points', 'reward', 'rewards', 'punch card', 'punch', 'redeem',
+      'redemption', 'loyalty member', 'loyalty members', 'loyalty customer', 'loyalty customers',
+      'loyalty points', 'loyalty reward', 'loyalty rewards', 'bonus points', 'visit milestone'
+    ],
+    patterns: [
+      /\bloyalty\b/i,
+      /\b(points?|rewards?|punch\s*card|redemption)\b/i,
+      /\b(add|create|update|edit|delete|remove|list|show)\b.*\b(reward|rewards)\b/i
+    ]
+  },
+  {
     module: 'inventory',
     priority: 10,
     keywords: [
       'inventory', 'stock', 'stocks', 'ingredient', 'ingredients', 'raw material',
       'materials', 'low stock', 'out of stock', 'stockout', 'reorder level',
-      'buffer quantity', 'remaining stock', 'stock quantity'
+      'buffer quantity', 'remaining stock', 'stock quantity', 'wastage', 'spoilage',
+      'purchase', 'purchases', 'grn', 'add ingredient', 'edit ingredient', 'delete ingredient'
     ],
     patterns: [
       /\binventor(y|ies)\b/i,
@@ -89,7 +104,9 @@ export const MODULE_INTENT_RULES: ModuleKeywordRule[] = [
       /\bout\s*of\s*stock\b/i,
       /\bstock\s*(level|quantity|count)\b/i,
       /\bingredients?\b/i,
-      /\braw\s*material\b/i
+      /\braw\s*material\b/i,
+      /\b(wastage|spoilage|grn|purchases?)\b/i,
+      /\b(add|create|edit|update|delete|remove|log)\b.*\b(ingredient|wastage)\b/i
     ]
   },
   {
