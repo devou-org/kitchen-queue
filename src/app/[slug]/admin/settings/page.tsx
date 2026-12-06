@@ -1672,20 +1672,20 @@ export default function AdminSettings() {
               boxSizing: 'border-box',
               backgroundColor: '#FFFFFF',
               borderRadius: '14px',
-              padding: '22px',
+              padding: '20px',
               boxShadow: '0 20px 45px rgba(15, 23, 42, 0.25)',
               border: '1px solid #E2E8F0',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', marginBottom: '12px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
                 <div
                   style={{
                     width: '38px',
                     height: '38px',
                     borderRadius: '10px',
-                    backgroundColor: '#FEF3C7',
-                    color: '#D97706',
+                    backgroundColor: `${primaryColor || '#971345'}14`,
+                    color: primaryColor || 'var(--primary, #971345)',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -1729,7 +1729,8 @@ export default function AdminSettings() {
                 onClick={() => setPendingNavigationUrl(null)}
                 disabled={saving}
                 style={{
-                  height: '36px',
+                  flex: '1 1 80px',
+                  height: '38px',
                   padding: '0 12px',
                   borderRadius: '8px',
                   border: '1px solid #CBD5E1',
@@ -1738,6 +1739,10 @@ export default function AdminSettings() {
                   fontSize: '13px',
                   fontWeight: 600,
                   cursor: saving ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 Stay
@@ -1752,7 +1757,8 @@ export default function AdminSettings() {
                 }}
                 disabled={saving}
                 style={{
-                  height: '36px',
+                  flex: '1 1 90px',
+                  height: '38px',
                   padding: '0 14px',
                   borderRadius: '8px',
                   border: '1px solid #FECACA',
@@ -1761,6 +1767,10 @@ export default function AdminSettings() {
                   fontSize: '13px',
                   fontWeight: 700,
                   cursor: saving ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 Discard
@@ -1777,7 +1787,8 @@ export default function AdminSettings() {
                 }}
                 disabled={saving}
                 style={{
-                  height: '36px',
+                  flex: '2 1 150px',
+                  height: '38px',
                   padding: '0 14px',
                   borderRadius: '8px',
                   border: 'none',
@@ -1788,7 +1799,9 @@ export default function AdminSettings() {
                   cursor: saving ? 'not-allowed' : 'pointer',
                   display: 'inline-flex',
                   alignItems: 'center',
+                  justifyContent: 'center',
                   gap: '6px',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
