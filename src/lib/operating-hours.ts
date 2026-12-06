@@ -23,13 +23,23 @@ function formatTime24To12(timeStr?: string | null): string {
  * Checks whether the current time in the restaurant's timezone falls within
  * its configured opening_time and closing_time (supporting overnight schedules).
  */
+function toSecondsSinceMidnight(timeValue: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(timeValue.trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const seconds = Number(match[3] || '0');
+  if (Number.isNaN(hours) || Number.isNaN(minutes) || Number.isNaN(seconds)) return null;
+  return hours * 3600 + minutes * 60 + seconds;
+}
+
 export async function checkRestaurantOperatingHours(restaurantId: string): Promise<OperatingHoursCheckResult> {
   const rows = await sql`
     SELECT
       opening_time,
       closing_time,
-      COALESCE(timezone, 'Asia/Kolkata') as timezone,
-      (CURRENT_TIMESTAMP AT TIME ZONE COALESCE(timezone, 'Asia/Kolkata'))::time as current_time_in_tz
+      COALESCE(NULLIF(TRIM(timezone), ''), 'Asia/Kolkata') as timezone,
+      (CURRENT_TIMESTAMP AT TIME ZONE COALESCE(NULLIF(TRIM(timezone), ''), 'Asia/Kolkata'))::time as current_time_in_tz
     FROM restaurants
     WHERE id = ${restaurantId}
     LIMIT 1
@@ -43,10 +53,15 @@ export async function checkRestaurantOperatingHours(restaurantId: string): Promi
 
   let isWithinOperatingHours = true;
   if (openingTime && closingTime && currentTime) {
-    if (openingTime < closingTime) {
-      isWithinOperatingHours = currentTime >= openingTime && currentTime < closingTime;
-    } else if (openingTime > closingTime) {
-      isWithinOperatingHours = currentTime >= openingTime || currentTime < closingTime;
+    const openSec = toSecondsSinceMidnight(openingTime);
+    const closeSec = toSecondsSinceMidnight(closingTime);
+    const currSec = toSecondsSinceMidnight(currentTime);
+    if (openSec !== null && closeSec !== null && currSec !== null) {
+      if (openSec < closeSec) {
+        isWithinOperatingHours = currSec >= openSec && currSec < closeSec;
+      } else if (openSec > closeSec) {
+        isWithinOperatingHours = currSec >= openSec || currSec < closeSec;
+      }
     }
   }
 
