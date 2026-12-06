@@ -110,6 +110,18 @@ export const TABLES_TOOLS_DECLARATIONS = [
         date_to: { type: 'STRING', description: 'YYYY-MM-DD end' }
       }
     }
+  },
+  {
+    name: 'getTableOperationsInsights',
+    description:
+      'Returns comprehensive table performance & occupancy timing in HH:MM (avg/min/max/median occupancy, turnover rate, utilization %, orders/hour, per-table wait/prep/serving/occupancy times, and long-occupancy anomaly flags).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        date_from: { type: 'STRING', description: 'YYYY-MM-DD start date (defaults to today)' },
+        date_to: { type: 'STRING', description: 'YYYY-MM-DD end date (defaults to today)' }
+      }
+    }
   }
 ];
 

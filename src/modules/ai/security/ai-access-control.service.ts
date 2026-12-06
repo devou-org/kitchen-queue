@@ -45,6 +45,7 @@ const TOOL_RBAC_REQUIREMENT: Record<string, string> = {
   // Orders
   listOrders: 'orders',
   getOrderStatus: 'orders',
+  getOrderAndKitchenTimingAnalytics: 'orders',
   // Finance
   getFinanceSummary: 'finance',
   listFinanceTransactions: 'finance',
@@ -66,6 +67,7 @@ const TOOL_RBAC_REQUIREMENT: Record<string, string> = {
   getBottomTablesByRevenue: 'tables',
   getTableCapacityPerformance: 'tables',
   getRevenuePerTableHour: 'tables',
+  getTableOperationsInsights: 'tables',
   // Knowledge & External
   searchRestaurantKnowledge: 'settings',
   getHolidays: 'analytics',
@@ -83,6 +85,7 @@ const TOOL_SUBSCRIPTION_MODULE: Record<string, string> = {
   deleteExpense: 'FINANCE_MANAGEMENT',
   listOrders: 'ONLINE_ORDERING',
   getOrderStatus: 'ONLINE_ORDERING',
+  getOrderAndKitchenTimingAnalytics: 'ONLINE_ORDERING',
   getTableOccupancy: 'ONLINE_ORDERING',
   getTableTurnover: 'ONLINE_ORDERING',
   getAverageTableTurnTime: 'ONLINE_ORDERING',
@@ -93,6 +96,7 @@ const TOOL_SUBSCRIPTION_MODULE: Record<string, string> = {
   getBottomTablesByRevenue: 'ONLINE_ORDERING',
   getTableCapacityPerformance: 'ONLINE_ORDERING',
   getRevenuePerTableHour: 'ONLINE_ORDERING',
+  getTableOperationsInsights: 'ONLINE_ORDERING',
 };
 
 export class AIAccessControlService {

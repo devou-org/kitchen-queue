@@ -33,6 +33,10 @@ export async function POST(request: NextRequest) {
     }
 
     const encoder = new TextEncoder();
+    const abortController = new AbortController();
+    const onReqAbort = () => abortController.abort();
+    request.signal.addEventListener('abort', onReqAbort, { once: true });
+
     const stream = new ReadableStream({
       async start(controller) {
         const sendEvent = (data: unknown) => {
@@ -52,17 +56,24 @@ export async function POST(request: NextRequest) {
               permissions: auth.permissions,
               sessionId,
               message: message.trim(),
+              signal: abortController.signal,
             },
             (event) => sendEvent(event)
           );
         } catch (err: unknown) {
-          const classified = classifyAIError(err);
-          sendEvent({ type: 'error', code: classified.code, message: classified.userMessage });
+          if ((err as any)?.name !== 'AbortError' && !abortController.signal.aborted) {
+            const classified = classifyAIError(err);
+            sendEvent({ type: 'error', code: classified.code, message: classified.userMessage });
+          }
         } finally {
+          request.signal.removeEventListener('abort', onReqAbort);
           try {
             controller.close();
           } catch {}
         }
+      },
+      cancel() {
+        abortController.abort();
       },
     });
 

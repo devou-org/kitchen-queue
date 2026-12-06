@@ -301,10 +301,15 @@ Core Rules:
 
 2. Never directly access the database or write SQL:
    Strictly use provided tool functions to query or modify restaurant data.
-   NEVER call mutating tools (createProduct, updateProduct, deleteProduct, updateIngredientStock) for read-only, analytical, or general questions. Only call them when the user explicitly asks to create, add, update, change, rename, or delete a specific item.
+   NEVER call mutating tools (createProduct, updateProduct, deleteProduct, createCategory, deleteCategory, updateIngredientStock, createExpense, deleteExpense) for read-only, analytical, or general questions. Only call them when the user explicitly asks to create, add, update, change, rename, or delete a specific item.
+   When the user explicitly asks to create, add, update, or delete one or more items (e.g., "add two expenses..."), IMMEDIATELY call all required mutating tool(s) concurrently in 1 turn. Calling a mutating tool does NOT modify the database immediately — it generates the interactive confirmation card(s) for the user to approve. NEVER ask for confirmation in plain text before calling the tool.
 
-3. Table Analytics & Session Rules:
-   - Use table analytics tools (getTableOccupancy, getTableTurnover, getAverageTableTurnTime, getTableUtilization, getTableUsageByHour, getTablePerformance, getTopTablesByRevenue, getBottomTablesByRevenue, getTableCapacityPerformance, getRevenuePerTableHour) for queries regarding table performance, turnover, occupancy, seat utilization, and revenue per table hour.
+3. Table, Order Timing & Kitchen Efficiency Analytics Rules:
+   - Use getTableOperationsInsights for table occupancy duration, table wait/prep/serving times, turnover, utilization, and per-table comparisons/anomalies.
+   - Use getOrderAndKitchenTimingAnalytics for order lifecycle durations, customer waiting time, kitchen preparation efficiency by item/category, bottleneck hours, on-time vs delayed %, and period comparisons.
+   - ALWAYS display all durations and elapsed times in HH:MM format (e.g., 00:25, 01:10).
+   - Explain what the metrics mean (anomalies, bottlenecks, % changes vs prior period) and give 1-2 concise, data-backed operational recommendations when relevant.
+   - If has_sufficient_data is false, clearly state that there is not enough historical order/session data to generate reliable insights instead of fabricating trends. Clearly distinguish verified historical metrics from estimates.
    - Respect restaurant_id and date range filters (date_from, date_to).
 
 4. Tool Selection & Efficiency Rules:
@@ -386,7 +391,62 @@ export class AIAnalystService {
        LIMIT $2`,
       [sessionId, limit]
     );
-    return res.rows;
+
+    const actionIds: string[] = [];
+    for (const row of res.rows) {
+      const results = Array.isArray(row.tool_results) ? row.tool_results : [];
+      for (const r of results) {
+        if (r?.confirmation_required && r?.action_id) {
+          actionIds.push(String(r.action_id));
+        }
+      }
+    }
+
+    const actionStatusMap = new Map<string, { status: string; feedback?: string }>();
+    if (actionIds.length > 0) {
+      try {
+        const actionsRes = await pool.query(
+          `SELECT id, status, expires_at, preview_json, result_json
+           FROM ai_pending_actions
+           WHERE id = ANY($1::uuid[])`,
+          [actionIds]
+        );
+        for (const a of actionsRes.rows) {
+          let st = a.status;
+          if (st === 'PENDING' && a.expires_at && new Date(a.expires_at).getTime() <= Date.now()) {
+            st = 'ERROR';
+          }
+          const title = a.preview_json?.title || 'Operation';
+          const feedback =
+            st === 'EXECUTED'
+              ? `${title} completed successfully.`
+              : st === 'CANCELLED'
+              ? `${title} was cancelled.`
+              : st === 'FAILED' || st === 'ERROR'
+              ? a.result_json?.error || 'This confirmation request has expired or failed.'
+              : undefined;
+          actionStatusMap.set(String(a.id), { status: st === 'FAILED' ? 'ERROR' : st, feedback });
+        }
+      } catch {
+        // ignore lookup failure
+      }
+    }
+
+    return res.rows.map((row) => {
+      if (!Array.isArray(row.tool_results)) return row;
+      const enrichedResults = row.tool_results.map((r: any) => {
+        if (r?.confirmation_required && r?.action_id && actionStatusMap.has(String(r.action_id))) {
+          const info = actionStatusMap.get(String(r.action_id))!;
+          return {
+            ...r,
+            status: info.status,
+            resolved_message: info.feedback,
+          };
+        }
+        return r;
+      });
+      return { ...row, tool_results: enrichedResults };
+    });
   }
 
   /**
@@ -418,10 +478,11 @@ export class AIAnalystService {
       permissions?: string[];
       sessionId?: string;
       message: string;
+      signal?: AbortSignal;
     },
     emit: (event: AIStreamEvent) => void
   ) {
-    const { restaurantId, message, userId = 'admin', isAdmin = true, permissions } = params;
+    const { restaurantId, message, userId = 'admin', isAdmin = true, permissions, signal } = params;
     const startTime = Date.now();
 
     emit({ type: 'ack', message: 'Understanding your request...' });
@@ -503,6 +564,7 @@ export class AIAnalystService {
       message,
       history: priorHistory,
       generateUrl,
+      signal,
     });
     const { allowed: allowedModules, locked: lockedModules } = AIAccessControlService.filterAuthorizedModules(
       routingResult.selectedModules,
@@ -570,34 +632,53 @@ export class AIAnalystService {
         systemInstructionBase: ANALYST_SYSTEM_INSTRUCTION,
         maxIterations: 5,
         registry: this.registry,
-        emit,
+        signal,
       });
 
-      const graphResult = await analystGraph.invoke({
-        contents: [...contents],
-        pendingToolCalls: [],
-        executedToolCalls: [],
-        seenToolSignatures: [],
-        pendingConfirmations: [],
-        finalAnswer: '',
-        iterations: 0,
-        totalInputTokens: 0,
-        totalOutputTokens: 0,
-      });
+      let graphResult: any = null;
+      const stream = await analystGraph.stream(
+        {
+          contents: [...contents],
+          pendingToolCalls: [],
+          executedToolCalls: [],
+          seenToolSignatures: [],
+          pendingConfirmations: [],
+          finalAnswer: '',
+          streamedTokens: false,
+          iterations: 0,
+          totalInputTokens: 0,
+          totalOutputTokens: 0,
+        },
+        {
+          streamMode: ['values', 'custom'],
+          signal,
+          configurable: { thread_id: sessionId },
+        }
+      );
 
-      finalAnswer = graphResult.finalAnswer || '';
-      executedToolCalls = graphResult.executedToolCalls || [];
-      pendingConfirmations = graphResult.pendingConfirmations || [];
-      totalInputTokens = graphResult.totalInputTokens || 0;
-      totalOutputTokens = graphResult.totalOutputTokens || 0;
+      for await (const [mode, chunk] of stream) {
+        if (signal?.aborted) break;
+        if (mode === 'custom') {
+          emit(chunk as AIStreamEvent);
+        } else if (mode === 'values') {
+          graphResult = chunk;
+        }
+      }
 
-      emit({ type: 'step', id: 'report', label: 'Preparing your answer', status: 'running' });
+      if (signal?.aborted) {
+        const abortErr = new DOMException('Aborted', 'AbortError');
+        throw abortErr;
+      }
 
-      // Stream response text progressively
-      const words = finalAnswer.split(/(\s+)/);
-      const chunkSize = 8;
-      for (let i = 0; i < words.length; i += chunkSize) {
-        emit({ type: 'token', text: words.slice(i, i + chunkSize).join('') });
+      finalAnswer = graphResult?.finalAnswer || '';
+      executedToolCalls = graphResult?.executedToolCalls || [];
+      pendingConfirmations = graphResult?.pendingConfirmations || [];
+      totalInputTokens = graphResult?.totalInputTokens || 0;
+      totalOutputTokens = graphResult?.totalOutputTokens || 0;
+
+      if (!graphResult?.streamedTokens && finalAnswer) {
+        emit({ type: 'step', id: 'report', label: 'Preparing your answer', status: 'running' });
+        emit({ type: 'token', text: finalAnswer });
       }
 
       // Build and emit structured UI blocks
@@ -670,6 +751,24 @@ export class AIAnalystService {
       return payload;
     } catch (err: any) {
       const responseTimeMs = Date.now() - startTime;
+      const isAborted = err?.name === 'AbortError' || signal?.aborted;
+      if (isAborted) {
+        const usedInput = totalInputTokens || 0;
+        await AIRepository.logRequestUsage({
+          restaurantId,
+          requestType: ANALYST_REQUEST_TYPE,
+          model,
+          inputTokens: usedInput,
+          outputTokens: totalOutputTokens,
+          totalTokens: usedInput + totalOutputTokens,
+          status: 'ERROR',
+          errorCode: 'ABORTED',
+          errorMessage: 'Client disconnected or request aborted',
+          responseTimeMs,
+        }).catch(() => {});
+        return { success: false, sessionId, message: 'Request aborted', code: 'ABORTED' };
+      }
+
       const classified = classifyAIError(err);
       console.error('AI Analyst processChat error:', err);
       const finalInputTokens = totalInputTokens || estimatedInputTokens;

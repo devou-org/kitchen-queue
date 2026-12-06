@@ -239,6 +239,69 @@ export function buildUIBlocksFromToolCalls(
         }
         break;
       }
+
+      case 'getOrderAndKitchenTimingAnalytics': {
+        const lc = res.lifecycle_durations || {};
+        const otd = res.on_time_vs_delayed || {};
+        blocks.push({
+          type: 'kpis',
+          title: 'Order & Kitchen Timing (HH:MM)',
+          items: [
+            { label: 'Avg Wait Time', value: lc.customer_waiting_time?.avg || '00:00' },
+            { label: 'Avg Prep Time', value: lc.kitchen_prep_duration?.avg || '00:00' },
+            { label: 'Avg Completion', value: lc.total_order_completion?.avg || '00:00' },
+            {
+              label: 'On-Time Rate',
+              value: `${otd.on_time_pct ?? 0}%`,
+              tone: (otd.on_time_pct ?? 0) >= 80 ? 'success' : 'warning',
+            },
+          ],
+        });
+        if (Array.isArray(res.kitchen_by_item) && res.kitchen_by_item.length > 0) {
+          blocks.push({
+            type: 'table',
+            title: 'Prep Time by Menu Item (HH:MM)',
+            columns: [
+              { key: 'item_name', label: 'Item', format: 'text' },
+              { key: 'category', label: 'Category', format: 'text' },
+              { key: 'orders', label: 'Orders', format: 'number', align: 'right' },
+              { key: 'avg_prep_time', label: 'Avg Prep', format: 'text', align: 'right' },
+              { key: 'delayed_count', label: 'Delayed', format: 'number', align: 'right' },
+            ],
+            rows: res.kitchen_by_item,
+          });
+        }
+        break;
+      }
+
+      case 'getTableOperationsInsights': {
+        const ov = res.overview || {};
+        blocks.push({
+          type: 'kpis',
+          title: 'Table Operations (HH:MM)',
+          items: [
+            { label: 'Avg Occupancy', value: ov.occupancy_duration?.avg || '00:00' },
+            { label: 'Turnover Rate', value: `${ov.table_turnover_rate ?? 0}x` },
+            { label: 'Utilization', value: `${ov.table_utilization_pct ?? 0}%` },
+            { label: 'Orders / Hr', value: String(ov.orders_per_hour ?? 0) },
+          ],
+        });
+        if (Array.isArray(res.tables) && res.tables.length > 0) {
+          blocks.push({
+            type: 'table',
+            title: 'Table Performance & Timing (HH:MM)',
+            columns: [
+              { key: 'table_number', label: 'Table', format: 'text' },
+              { key: 'orders_count', label: 'Orders', format: 'number', align: 'right' },
+              { key: 'avg_wait_time', label: 'Wait', format: 'text', align: 'right' },
+              { key: 'avg_occupancy_duration', label: 'Occupancy', format: 'text', align: 'right' },
+              { key: 'revenue', label: 'Revenue', format: 'currency', align: 'right' },
+            ],
+            rows: res.tables,
+          });
+        }
+        break;
+      }
     }
   }
 

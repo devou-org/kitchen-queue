@@ -42,7 +42,7 @@ export const FINANCE_TOOLS_DECLARATIONS = [
   {
     name: 'createExpense',
     description:
-      'Prepares a preview to record a manual petty cash or operating overhead expense. Requires explicit user confirmation.',
+      'Creates a confirmation card preview to record a manual petty cash or operating overhead expense. Call this tool immediately whenever the user asks to add/record an expense (the UI handles user confirmation).',
     parameters: {
       type: 'OBJECT',
       properties: {
@@ -60,7 +60,7 @@ export const FINANCE_TOOLS_DECLARATIONS = [
   {
     name: 'deleteExpense',
     description:
-      'Prepares a strict safety confirmation to delete a manual petty cash / overhead expense transaction by UUID. Never deletes without explicit user confirmation.',
+      'Creates a confirmation card preview to delete a manual petty cash / overhead expense transaction by UUID. Call this tool immediately when the user asks to delete an expense (the UI handles confirmation).',
     parameters: {
       type: 'OBJECT',
       properties: {

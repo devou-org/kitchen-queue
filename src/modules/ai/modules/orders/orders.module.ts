@@ -2,11 +2,12 @@ import { IAIModule, AIModuleName, AIExecutionContext } from '../ai-module.interf
 import { ORDERS_TOOLS_DECLARATIONS } from './orders.declarations';
 import { OrdersService } from '@/modules/orders/orders.service';
 import { getRestaurantContext } from '../../services/restaurant-context.service';
+import { OperationsAnalyticsService } from '../../services/operations-analytics.service';
 import { AIAgentError } from '../../errors/ai-error-handler';
 
 export class OrdersAIModule implements IAIModule {
   readonly name: AIModuleName = 'orders';
-  readonly description = 'Live order lookup: pending orders, today orders, and individual order status by ticket number or ID.';
+  readonly description = 'Live order lookup, order lifecycle timing (HH:MM), customer wait times, kitchen prep efficiency, bottlenecks, and on-time/delayed metrics.';
 
   getFunctionDeclarations(): any[] {
     return ORDERS_TOOLS_DECLARATIONS;
@@ -40,6 +41,9 @@ export class OrdersAIModule implements IAIModule {
         }
         return order;
       }
+
+      case 'getOrderAndKitchenTimingAnalytics':
+        return await OperationsAnalyticsService.getOrderAndKitchenTimingAnalytics(restaurantId, args || {});
 
       default:
         throw new Error(`Tool function "${functionName}" is not handled by OrdersAIModule.`);

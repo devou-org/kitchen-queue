@@ -12,7 +12,7 @@ import { useRestaurant } from '@/hooks/useRestaurant';
 import { AICreditProgressBar, AICreditData } from './AICreditProgressBar';
 import { AgentTimeline, AgentStepItem } from './AgentTimeline';
 import { StructuredResponseRenderer } from './StructuredResponseRenderer';
-import { ActionConfirmationCard, PendingConfirmationData } from './ActionConfirmationCard';
+import { ConfirmationCardList, PendingConfirmationData } from './ActionConfirmationCard';
 import { buildUIBlocksFromToolCalls, AIUIBlock } from '@/modules/ai/ui/ai-ui-builder';
 
 interface ChatMessage {
@@ -149,10 +149,14 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
             result: tc?.result ?? rawResults[idx],
           }));
           const uiBlocks = mergedCalls.length > 0 ? buildUIBlocksFromToolCalls(mergedCalls) : undefined;
+          const confirmations: PendingConfirmationData[] = mergedCalls
+            .map((c: any) => c?.result)
+            .filter((r: any) => r && r.confirmation_required && r.action_id && r.preview);
           return {
             ...m,
             tool_calls: mergedCalls,
             uiBlocks,
+            confirmations: confirmations.length > 0 ? confirmations : undefined,
           };
         });
         setMessages(hydrated);
@@ -671,15 +675,13 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                             toolCalls={msg.tool_calls}
                             primaryColor={primaryColor}
                           />
-                          {msg.confirmations &&
-                            msg.confirmations.map((conf) => (
-                              <ActionConfirmationCard
-                                key={conf.action_id}
-                                confirmation={conf}
-                                slug={slugStr}
-                                primaryColor={primaryColor}
-                              />
-                            ))}
+                          {msg.confirmations && msg.confirmations.length > 0 && (
+                            <ConfirmationCardList
+                              confirmations={msg.confirmations}
+                              slug={slugStr}
+                              primaryColor={primaryColor}
+                            />
+                          )}
                         </div>
                       )}
                     </div>

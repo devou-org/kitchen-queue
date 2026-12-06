@@ -23,5 +23,18 @@ export const ORDERS_TOOLS_DECLARATIONS = [
       required: ['order_id_or_ticket'],
     },
   },
+  {
+    name: 'getOrderAndKitchenTimingAnalytics',
+    description:
+      'Returns comprehensive order lifecycle timing (acceptance, prep start, kitchen prep, serving, total completion, customer wait in HH:MM with avg/min/max/median), on-time vs delayed %, item/category prep times, peak bottleneck hours, delayed outliers, and previous-period comparison.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        date_from: { type: 'STRING', description: 'YYYY-MM-DD start date (defaults to today)' },
+        date_to: { type: 'STRING', description: 'YYYY-MM-DD end date (defaults to today)' },
+        expected_prep_minutes: { type: 'NUMBER', description: 'Expected prep/wait threshold in minutes (default 20)' },
+      },
+    },
+  },
 ];
 
