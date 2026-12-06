@@ -1427,35 +1427,14 @@ export default function AdminTablesPage() {
           <style jsx global>{`
             .tables-pos-modal-card {
               position: fixed;
-              top: 0;
-              right: 0;
-              bottom: 0;
-              left: 200px;
+              inset: 0;
               z-index: 9999;
               background: #FFFFFF;
               border-radius: 0;
               border: none;
-              border-left: 1px solid #E2E8F0;
-              box-shadow: -8px 0 32px rgba(15, 23, 42, 0.12);
               overflow: hidden;
               display: flex;
               flex-direction: column;
-            }
-            body:has(.sidebar.collapsed) .tables-pos-modal-card {
-              left: 68px;
-            }
-            body:has(.sidebar.maximized-hidden) .tables-pos-modal-card {
-              left: 0;
-              border-left: none;
-            }
-            @media (max-width: 768px) {
-              .tables-pos-modal-card {
-                top: 0;
-                right: 0;
-                bottom: 0;
-                left: 0;
-                border-left: none;
-              }
             }
           `}</style>
         </>,
