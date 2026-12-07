@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter, usePathname, useParams } from 'next/navigation';
 import Link from 'next/link';
+import toast from 'react-hot-toast';
 import { ClipboardList, UtensilsCrossed, LogOut } from 'lucide-react';
 import { ServiceToggle } from '@/components/ServiceToggle';
 import { useRestaurant } from '@/hooks/useRestaurant';
@@ -68,6 +69,46 @@ function StaffLayoutInner({ children }: { children: React.ReactNode }) {
       }
       setLoading(false);
     }
+  }, [pathname, router, slug]);
+
+  // Auto-logout staff members automatically when outside operating hours
+  useEffect(() => {
+    const loginPath = `/${slug}/staff/login`;
+    if (pathname === loginPath) return;
+
+    let cancelled = false;
+    const checkOperatingHours = async () => {
+      try {
+        const res = await fetch(`/api/admin/settings?slug=${encodeURIComponent(String(slug || ''))}`, {
+          cache: 'no-store',
+          headers: slug ? { 'x-restaurant-slug': String(slug) } : undefined,
+        });
+        const data = await res.json();
+        if (!cancelled && data.success && data.isOperatingHours === false) {
+          localStorage.removeItem('staff_token');
+          localStorage.removeItem('admin_token');
+          localStorage.removeItem('admin_user');
+          document.cookie = 'staff_token=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT;';
+          document.cookie = 'admin_token=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT;';
+          document.cookie = 'admin_logged_in=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT;';
+          toast.error('Staff login is unavailable outside operating hours', { id: 'staff-hours-logout' });
+          router.replace(loginPath);
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    };
+
+    checkOperatingHours();
+    const intervalId = setInterval(checkOperatingHours, 60000);
+    const onFocus = () => checkOperatingHours();
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [pathname, router, slug]);
 
   const loginPath = `/${slug}/staff/login`;

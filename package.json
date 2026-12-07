@@ -12,10 +12,13 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "migrate:bill-printer": "node scripts/run_migration_bill_printer.js"
+    "migrate:bill-printer": "node scripts/run_migration_bill_printer.js",
+    "migrate:menu-order-timer": "node scripts/run_migration_products_and_order_timer.js"
   },
   "dependencies": {
     "@ducanh2912/next-pwa": "^10.2.9",
+    "@langchain/core": "^1.5.1",
+    "@langchain/langgraph": "^1.7.6",
     "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",

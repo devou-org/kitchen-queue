@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { Download, Copy, RefreshCw, QrCode } from 'lucide-react';
 import { toast } from 'react-hot-toast';
+import { formatDateTime } from '@/lib/format';
 
 interface QRCodeGeneratorProps {
   url: string;
@@ -102,7 +103,7 @@ export function QRCodeGenerator({
         <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', borderTop: '1px solid #e2e8f0', paddingTop: '16px', marginTop: '8px' }}>
           {/* <div style={{ fontSize: '11px', color: '#64748b' }}>
             <span style={{ fontWeight: 600 }}>Last generated:</span><br/>
-            {lastGenerated.toLocaleString()}
+            {formatDateTime(lastGenerated)}
           </div> */}
           
           <div style={{ display: 'flex', gap: '8px' }}>

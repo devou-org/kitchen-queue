@@ -115,14 +115,14 @@ export default function AdminProducts() {
   // Counter Drawer state (Manage / Add Counters)
   const [counterDrawerOpen, setCounterDrawerOpen] = useState(false);
 
-  // Category Reorder Modal state
+  // Category & Menu Items Reorder Modal state
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
 
   const mobileToolbarOptions = [
     { value: 'add_item', label: 'Add Item', icon: Plus },
     { value: 'counters', label: 'Counters', icon: Store },
     { value: 'upload_menu', label: 'Upload Menu', icon: Sparkles },
-    { value: 'reorder', label: 'Reorder Categories', icon: ArrowUpDown },
+    { value: 'reorder', label: 'Reorder Menu', icon: ArrowUpDown },
   ];
 
   const handleMobileToolbarAction = (actionKey: string) => {
@@ -677,12 +677,12 @@ export default function AdminProducts() {
                 <DietaryFilter value={dietaryFilter} onChange={setDietaryFilter} />
               </div>
 
-              {/* Desktop Reorder Categories Button */}
+              {/* Desktop Reorder Categories & Menu Items Button */}
               <div className="products-reorder-btn-wrapper">
                 <button
                   type="button"
                   onClick={() => setCategoryModalOpen(true)}
-                  title="Reorder Categories"
+                  title="Reorder Categories & Menu Items"
                   className="products-reorder-btn"
                 >
                   <ArrowUpDown size={15} style={{ color: 'var(--primary, #0f172a)' }} />
@@ -1678,7 +1678,7 @@ export default function AdminProducts() {
         />
       )}
 
-      {/* Reorder Food Categories Modal */}
+      {/* Unified Reorder Categories & Menu Items Modal */}
       <CategoryReorderModal
         isOpen={categoryModalOpen}
         onClose={() => {
@@ -1686,6 +1686,7 @@ export default function AdminProducts() {
           fetchProducts();
         }}
         slug={Array.isArray(slug) ? slug[0] : (slug || '')}
+        products={products}
         onReordered={fetchProducts}
       />
 

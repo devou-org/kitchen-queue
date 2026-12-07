@@ -19,6 +19,7 @@ import {
   EyeOff,
   RefreshCw
 } from 'lucide-react';
+import { formatDate } from '@/lib/format';
 
 interface SystemUpdate {
   id: string;
@@ -318,11 +319,7 @@ export default function SuperAdminUpdatesPage() {
                       {item.is_published ? 'Published' : 'Draft'}
                     </span>
                     <span style={styles.dateLabel}>
-                      {new Date(item.published_at || item.created_at).toLocaleDateString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric'
-                      })}
+                      {formatDate(item.published_at || item.created_at)}
                     </span>
                   </div>
 

@@ -2,8 +2,10 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUp, ArrowDown, Layers, X, Plus, Loader2, Check, Trash2 } from 'lucide-react';
+import { ArrowUp, ArrowDown, Layers, ListOrdered, GripVertical, Utensils, X, Plus, Loader2, Check, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { Product } from '@/types';
+import { formatPrice } from '@/lib/format';
 
 interface CategoryItem {
   id: string;
@@ -15,11 +17,13 @@ interface CategoryReorderModalProps {
   isOpen: boolean;
   onClose: () => void;
   slug: string;
+  products?: Product[];
   onReordered?: () => void;
 }
 
-export function CategoryReorderModal({ isOpen, onClose, slug, onReordered }: CategoryReorderModalProps) {
+export function CategoryReorderModal({ isOpen, onClose, slug, products, onReordered }: CategoryReorderModalProps) {
   const [mounted, setMounted] = useState(false);
+  const [activeTab, setActiveTab] = useState<'categories' | 'items'>('categories');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
@@ -27,6 +31,12 @@ export function CategoryReorderModal({ isOpen, onClose, slug, onReordered }: Cat
   const [newCatName, setNewCatName] = useState('');
   const [addingCat, setAddingCat] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // Menu Items Reorder state
+  const [orderedProducts, setOrderedProducts] = useState<Product[]>([]);
+  const [itemsDirty, setItemsDirty] = useState(false);
+  const [selectedItemCategory, setSelectedItemCategory] = useState<string>('All');
+  const [draggedItemId, setDraggedItemId] = useState<string | null>(null);
 
   const cleanSlug = useMemo(() => {
     let s = (Array.isArray(slug) ? slug[0] : (slug || '')) as string;
@@ -63,8 +73,55 @@ export function CategoryReorderModal({ isOpen, onClose, slug, onReordered }: Cat
   useEffect(() => {
     if (isOpen) {
       loadCategories();
+      setActiveTab('categories');
+      if (Array.isArray(products)) {
+        const STATUS_ORDER: Record<string, number> = { AVAILABLE: 1, LOW_STOCK: 2, OUT_OF_STOCK: 3 };
+        const sorted = [...products]
+          .filter((p) => p.is_active !== false)
+          .sort((a, b) => {
+            const statusDiff = (STATUS_ORDER[a.status] ?? 4) - (STATUS_ORDER[b.status] ?? 4);
+            if (statusDiff !== 0) return statusDiff;
+            const aOrder = a.sort_order ?? 0;
+            const bOrder = b.sort_order ?? 0;
+            if (aOrder > 0 && bOrder > 0 && aOrder !== bOrder) return aOrder - bOrder;
+            if (aOrder > 0 && bOrder <= 0) return -1;
+            if (bOrder > 0 && aOrder <= 0) return 1;
+            return a.name.localeCompare(b.name);
+          });
+        setOrderedProducts(sorted);
+        setSelectedItemCategory('All');
+        setItemsDirty(false);
+      }
     }
-  }, [isOpen, loadCategories]);
+  }, [isOpen, loadCategories, products]);
+
+  const itemCategories = useMemo(() => {
+    const cats = Array.from(new Set(orderedProducts.map((p) => p.category || 'General')));
+    return ['All', ...cats];
+  }, [orderedProducts]);
+
+  const visibleProducts = useMemo(() => {
+    if (selectedItemCategory === 'All') return orderedProducts;
+    return orderedProducts.filter((p) => (p.category || 'General') === selectedItemCategory);
+  }, [orderedProducts, selectedItemCategory]);
+
+  const swapProductIds = (idA: string, idB: string) => {
+    const idxA = orderedProducts.findIndex((p) => p.id === idA);
+    const idxB = orderedProducts.findIndex((p) => p.id === idB);
+    if (idxA === -1 || idxB === -1 || idxA === idxB) return;
+
+    const next = [...orderedProducts];
+    const [moved] = next.splice(idxA, 1);
+    next.splice(idxB, 0, moved);
+    setOrderedProducts(next);
+    setItemsDirty(true);
+  };
+
+  const handleMoveVisibleProduct = (visibleIdx: number, direction: 'up' | 'down') => {
+    const targetIdx = direction === 'up' ? visibleIdx - 1 : visibleIdx + 1;
+    if (targetIdx < 0 || targetIdx >= visibleProducts.length) return;
+    swapProductIds(visibleProducts[visibleIdx].id, visibleProducts[targetIdx].id);
+  };
 
   // Local reordering without instant API call
   const handleMoveLocal = (index: number, direction: 'up' | 'down') => {
@@ -81,7 +138,7 @@ export function CategoryReorderModal({ isOpen, onClose, slug, onReordered }: Cat
   };
 
   const handleSaveAndClose = async () => {
-    if (!isDirty) {
+    if (!isDirty && !itemsDirty) {
       if (onReordered) onReordered();
       onClose();
       return;
@@ -89,30 +146,54 @@ export function CategoryReorderModal({ isOpen, onClose, slug, onReordered }: Cat
 
     setSaving(true);
     try {
-      const orderedCategoryIds = categories.map((c) => c.id);
-      const res = await fetch('/api/categories/reorder', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-restaurant-slug': cleanSlug,
-          'Authorization': `Bearer ${localStorage.getItem('admin_token') || localStorage.getItem('staff_token') || localStorage.getItem('auth_token') || ''}`,
-        },
-        body: JSON.stringify({ orderedCategoryIds }),
-      });
-      const data = await res.json();
-      if (data.success) {
+      const authHeader = `Bearer ${localStorage.getItem('admin_token') || localStorage.getItem('staff_token') || localStorage.getItem('auth_token') || ''}`;
+
+      if (isDirty) {
+        const orderedCategoryIds = categories.map((c) => c.id);
+        const res = await fetch('/api/categories/reorder', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-restaurant-slug': cleanSlug,
+            'Authorization': authHeader,
+          },
+          body: JSON.stringify({ orderedCategoryIds }),
+        });
+        const data = await res.json();
+        if (!data.success) {
+          toast.error(data.error || 'Failed to save category order');
+          return;
+        }
         if (Array.isArray(data.data)) {
           setCategories(data.data);
         }
         setIsDirty(false);
-        if (onReordered) onReordered();
-        toast.success('Category order saved');
-        onClose();
-      } else {
-        toast.error(data.error || 'Failed to save category order');
       }
+
+      if (itemsDirty && orderedProducts.length > 0) {
+        const orderedProductIds = orderedProducts.map((p) => p.id);
+        const res = await fetch('/api/products/reorder', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-restaurant-slug': cleanSlug,
+            'Authorization': authHeader,
+          },
+          body: JSON.stringify({ orderedProductIds }),
+        });
+        const data = await res.json();
+        if (!data.success) {
+          toast.error(data.error || 'Failed to save menu item order');
+          return;
+        }
+        setItemsDirty(false);
+      }
+
+      if (onReordered) onReordered();
+      toast.success('Order saved');
+      onClose();
     } catch {
-      toast.error('Error saving category order');
+      toast.error('Error saving order');
     } finally {
       setSaving(false);
     }
@@ -251,9 +332,13 @@ export function CategoryReorderModal({ isOpen, onClose, slug, onReordered }: Cat
               <Layers size={20} />
             </span>
             <div>
-              <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0, color: '#0F172A' }}>Reorder & Manage Categories</h2>
+              <h2 style={{ fontSize: '18px', fontWeight: 700, margin: 0, color: '#0F172A' }}>
+                {Array.isArray(products) ? 'Reorder Menu' : 'Reorder & Manage Categories'}
+              </h2>
               <p style={{ fontSize: '12px', color: '#64748B', margin: 0 }}>
-                Set display order, add new, or delete categories
+                {Array.isArray(products)
+                  ? 'Reorder categories & menu items for Customer Menu and POS'
+                  : 'Set display order, add new, or delete categories'}
               </p>
             </div>
           </div>
@@ -278,6 +363,234 @@ export function CategoryReorderModal({ isOpen, onClose, slug, onReordered }: Cat
           </button>
         </div>
 
+        {/* Segmented Tab Switcher (Categories | Menu Items) */}
+        {Array.isArray(products) && (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '6px',
+              padding: '4px',
+              background: '#F1F5F9',
+              borderRadius: '10px',
+              marginBottom: '14px',
+              flexShrink: 0,
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setActiveTab('categories')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                padding: '7px 10px',
+                borderRadius: '8px',
+                border: 'none',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                background: activeTab === 'categories' ? '#FFFFFF' : 'transparent',
+                color: activeTab === 'categories' ? '#0F172A' : '#64748B',
+                boxShadow: activeTab === 'categories' ? '0 1px 3px rgba(15, 23, 42, 0.08)' : 'none',
+              }}
+            >
+              <Layers size={14} /> Categories
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('items')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
+                padding: '7px 10px',
+                borderRadius: '8px',
+                border: 'none',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                background: activeTab === 'items' ? '#FFFFFF' : 'transparent',
+                color: activeTab === 'items' ? '#0F172A' : '#64748B',
+                boxShadow: activeTab === 'items' ? '0 1px 3px rgba(15, 23, 42, 0.08)' : 'none',
+              }}
+            >
+              <ListOrdered size={14} /> Menu Items
+            </button>
+          </div>
+        )}
+
+        {activeTab === 'items' && Array.isArray(products) ? (
+          <>
+            {itemCategories.length > 2 && (
+              <div
+                style={{
+                  padding: '4px 0 12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  overflowX: 'auto',
+                  flexShrink: 0,
+                }}
+              >
+                {itemCategories.map((cat) => {
+                  const active = selectedItemCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setSelectedItemCategory(cat)}
+                      style={{
+                        padding: '5px 12px',
+                        borderRadius: '9999px',
+                        fontSize: '12px',
+                        fontWeight: active ? 700 : 500,
+                        whiteSpace: 'nowrap',
+                        cursor: 'pointer',
+                        border: active ? '1px solid var(--primary, #0f172a)' : '1px solid #E2E8F0',
+                        background: active ? 'var(--primary, #0f172a)' : '#FFFFFF',
+                        color: active ? '#FFFFFF' : '#475569',
+                      }}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px', paddingRight: '2px' }}>
+              {visibleProducts.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '32px', color: '#64748B', fontSize: '13px' }}>
+                  No active menu items found.
+                </div>
+              ) : (
+                visibleProducts.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    draggable
+                    onDragStart={() => setDraggedItemId(item.id)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => {
+                      if (draggedItemId && draggedItemId !== item.id) {
+                        swapProductIds(draggedItemId, item.id);
+                      }
+                      setDraggedItemId(null);
+                    }}
+                    onDragEnd={() => setDraggedItemId(null)}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px',
+                      padding: '10px 12px',
+                      background: draggedItemId === item.id ? '#F0FDF4' : '#F8FAFC',
+                      borderRadius: '10px',
+                      border: draggedItemId === item.id ? '1px dashed var(--primary, #059669)' : '1px solid #E2E8F0',
+                      cursor: 'grab',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
+                      <GripVertical size={15} style={{ color: '#94A3B8', flexShrink: 0 }} />
+                      <span style={{ fontSize: '11px', fontWeight: 800, color: '#64748B', width: '22px', textAlign: 'center', flexShrink: 0 }}>
+                        #{idx + 1}
+                      </span>
+                      <div
+                        style={{
+                          width: '32px',
+                          height: '32px',
+                          borderRadius: '8px',
+                          background: '#E2E8F0',
+                          overflow: 'hidden',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {item.image_url ? (
+                          <img src={item.image_url} alt={item.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                          <Utensils size={13} style={{ color: '#64748B' }} />
+                        )}
+                      </div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: '13.5px', fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {item.name}
+                        </div>
+                        <div style={{ fontSize: '11.5px', color: '#64748B', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span>{item.category || 'General'}</span>
+                          <span>•</span>
+                          <span>{formatPrice(item.price)}</span>
+                          {item.status !== 'AVAILABLE' && (
+                            <span
+                              style={{
+                                fontSize: '10px',
+                                fontWeight: 700,
+                                padding: '1px 5px',
+                                borderRadius: '4px',
+                                background: item.status === 'OUT_OF_STOCK' ? '#FEE2E2' : '#FEF3C7',
+                                color: item.status === 'OUT_OF_STOCK' ? '#B91C1C' : '#B45309',
+                              }}
+                            >
+                              {item.status === 'OUT_OF_STOCK' ? 'OUT OF STOCK' : 'LOW STOCK'}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveVisibleProduct(idx, 'up')}
+                        disabled={idx === 0 || saving}
+                        title="Move Up"
+                        style={{
+                          width: '30px',
+                          height: '30px',
+                          borderRadius: '6px',
+                          border: '1px solid #CBD5E1',
+                          background: idx === 0 ? '#F1F5F9' : '#FFFFFF',
+                          color: idx === 0 ? '#94A3B8' : '#0F172A',
+                          cursor: idx === 0 ? 'not-allowed' : 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <ArrowUp size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleMoveVisibleProduct(idx, 'down')}
+                        disabled={idx === visibleProducts.length - 1 || saving}
+                        title="Move Down"
+                        style={{
+                          width: '30px',
+                          height: '30px',
+                          borderRadius: '6px',
+                          border: '1px solid #CBD5E1',
+                          background: idx === visibleProducts.length - 1 ? '#F1F5F9' : '#FFFFFF',
+                          color: idx === visibleProducts.length - 1 ? '#94A3B8' : '#0F172A',
+                          cursor: idx === visibleProducts.length - 1 ? 'not-allowed' : 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <ArrowDown size={15} />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </>
+        ) : (
+          <>
         {/* Add Category Form */}
         <form onSubmit={handleAddCategory} style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
           <input
@@ -457,6 +770,8 @@ export function CategoryReorderModal({ isOpen, onClose, slug, onReordered }: Cat
             })
           )}
         </div>
+          </>
+        )}
 
         {/* Footer */}
         <div style={{ marginTop: '16px', paddingTop: '12px', borderTop: '1px solid #E2E8F0', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>

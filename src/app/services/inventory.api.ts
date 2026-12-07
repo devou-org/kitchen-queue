@@ -312,6 +312,19 @@ class InventoryService {
     }
   }
 
+  async updateCategory(id: string, name: string, description?: string): Promise<ApiResponse<InventoryCategory>> {
+    try {
+      const res = await fetch('/api/inventory/categories', {
+        method: 'PATCH',
+        headers: this.getAuthHeaders(),
+        body: JSON.stringify({ id, name, description }),
+      });
+      return await res.json();
+    } catch {
+      return { success: false, error: 'Failed to update category' };
+    }
+  }
+
   async deleteCategory(id: string): Promise<ApiResponse<InventoryCategory>> {
     try {
       const res = await fetch(`/api/inventory/categories?id=${encodeURIComponent(id)}`, {

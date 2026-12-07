@@ -15,7 +15,8 @@ async function ensureColumnExists() {
 
 export async function GET(request: NextRequest) {
   try {
-    const slug = request.headers.get('x-restaurant-slug') || 'demo';
+    const { searchParams } = new URL(request.url);
+    const slug = searchParams.get('slug')?.trim() || request.headers.get('x-restaurant-slug') || 'demo';
     const restaurant = await getRestaurantBySlug(slug);
     
     if (!restaurant) {
@@ -29,7 +30,7 @@ export async function GET(request: NextRequest) {
         service_message,
         opening_time,
         closing_time,
-        (CURRENT_TIMESTAMP AT TIME ZONE COALESCE(timezone, 'Asia/Kolkata'))::time as current_time_in_tz
+        (CURRENT_TIMESTAMP AT TIME ZONE COALESCE(NULLIF(TRIM(timezone), ''), 'Asia/Kolkata'))::time as current_time_in_tz
       FROM restaurants 
       WHERE id = ${restaurant.id} 
       LIMIT 1

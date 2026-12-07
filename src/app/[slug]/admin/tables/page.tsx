@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { Plus, LayoutGrid, Users, RefreshCw, QrCode, Search, X, Merge, ShoppingBag, Utensils, Unlink, Check } from 'lucide-react';
@@ -8,7 +9,7 @@ import { AdminContentWrapper } from '@/components/AdminContentWrapper';
 import { AdminPageHeader } from '@/components/AdminPageHeader';
 import { useRestaurant } from '@/hooks/useRestaurant';
 import { RestaurantTable } from '@/modules/tables/tables.repository';
-import { TableCard } from '@/components/modules/tables/TableCard';
+import { TableCard, TableRunningTimer, getEarliestOrderStartTime } from '@/components/modules/tables/TableCard';
 import { OrderDetailsView } from '@/components/modules/orders/OrderDetailsView';
 import { orderService } from '@/app/services/orders.api';
 import { Order } from '@/types';
@@ -19,6 +20,7 @@ import { TableQRModal } from '@/components/modules/tables/TableQRModal';
 import { DeleteTableModal } from '@/components/modules/tables/DeleteTableModal';
 import { UnmergeTableModal } from '@/components/modules/tables/UnmergeTableModal';
 import { MergeConfirmModal } from '@/components/modules/tables/MergeConfirmModal';
+import { POSWorkspace } from '@/components/modules/pos/POSWorkspace';
 import { LayoutMaximizeToggle } from '@/components/LayoutMaximizeToggle';
 import { Loading } from '@/components/ui/Loading';
 
@@ -53,6 +55,48 @@ export default function AdminTablesPage() {
   const [deletingTable, setDeletingTable] = useState(false);
   const [tableToUnmerge, setTableToUnmerge] = useState<RestaurantTable | null>(null);
   const [unmergingTable, setUnmergingTable] = useState(false);
+  const [posOrderTarget, setPosOrderTarget] = useState<{ tableNumber: string; merged?: string } | null>(null);
+  const [posLeftOffset, setPosLeftOffset] = useState<number>(190);
+
+  useEffect(() => {
+    if (!posOrderTarget || typeof window === 'undefined') return;
+
+    const updateOffset = () => {
+      if (window.innerWidth <= 768) {
+        setPosLeftOffset(0);
+        return;
+      }
+      const sidebar = document.querySelector('.sidebar') as HTMLElement | null;
+      if (!sidebar) {
+        setPosLeftOffset(0);
+        return;
+      }
+      const rect = sidebar.getBoundingClientRect();
+      setPosLeftOffset(Math.max(0, Math.round(rect.right)));
+    };
+
+    updateOffset();
+    window.addEventListener('resize', updateOffset);
+
+    const sidebar = document.querySelector('.sidebar') as HTMLElement | null;
+    const resizeObserver = sidebar && typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(updateOffset)
+      : null;
+    if (sidebar && resizeObserver) resizeObserver.observe(sidebar);
+
+    const mutationObserver = sidebar && typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(updateOffset)
+      : null;
+    if (sidebar && mutationObserver) {
+      mutationObserver.observe(sidebar, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    return () => {
+      window.removeEventListener('resize', updateOffset);
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+    };
+  }, [posOrderTarget]);
 
   const router = useRouter();
   const selectedTable = selectedTableId ? (tables.find(t => t.id === selectedTableId) || null) : null;
@@ -60,14 +104,13 @@ export default function AdminTablesPage() {
   const handleTakeOrder = (table: RestaurantTable, customMergedTableNumbers?: string[]) => {
     if (!slugStr) return;
     const targetTableNum = table.parent_table_number || table.table_number;
-    let url = `/${slugStr}/admin/pos?table=${encodeURIComponent(targetTableNum)}`;
     const mergedList = (customMergedTableNumbers && customMergedTableNumbers.length > 0)
       ? customMergedTableNumbers
       : (table.merged_table_numbers || []);
-    if (mergedList && mergedList.length > 0) {
-      url += `&merged=${encodeURIComponent(mergedList.join('+'))}`;
-    }
-    router.push(url);
+    setPosOrderTarget({
+      tableNumber: targetTableNum,
+      merged: mergedList.length > 0 ? mergedList.join('+') : undefined,
+    });
   };
 
   const handleSelectTable = (table: RestaurantTable, specificOrder?: any) => {
@@ -981,6 +1024,10 @@ export default function AdminTablesPage() {
                       >
                         <Merge size={11} /> Merged ({group.groupTables.length})
                       </span>
+
+                      {hasActiveOrders && (
+                        <TableRunningTimer startTime={getEarliestOrderStartTime(allMergedOrders)} />
+                      )}
                     </div>
 
                     {/* Single Actions Pair: Merge another & Unmerge */}
@@ -1392,6 +1439,40 @@ export default function AdminTablesPage() {
         onConfirmUnmerge={handleConfirmUnmerge}
         loading={unmergingTable}
       />
+
+      {/* In-Tab POS Ordering Modal (flush to sidebar right edge; sidebar remains clickable) */}
+      {posOrderTarget && typeof document !== 'undefined' && createPortal(
+        <div
+          className="tables-pos-modal-card"
+          style={{
+            position: 'fixed',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: `${posLeftOffset}px`,
+            zIndex: posLeftOffset === 0 ? 45 : 55,
+            background: '#FFFFFF',
+            borderRadius: 0,
+            border: 'none',
+            overflow: 'hidden',
+            display: 'flex',
+            flexDirection: 'column',
+            transition: 'left 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+          }}
+        >
+          <POSWorkspace
+            embedded
+            initialTable={posOrderTarget.tableNumber}
+            initialMerged={posOrderTarget.merged}
+            onClose={() => setPosOrderTarget(null)}
+            onOrderCreated={() => {
+              fetchTables(false);
+              setPosOrderTarget(null);
+            }}
+          />
+        </div>,
+        document.body
+      )}
     </AdminContentWrapper>
   );
 }

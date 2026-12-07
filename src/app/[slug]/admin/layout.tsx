@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter, usePathname, useParams } from 'next/navigation';
 import Link from 'next/link';
+import toast from 'react-hot-toast';
 import { authService } from '@/app/services/auth.api';
 import { ClipboardList, Wallet, UtensilsCrossed, Box, Settings, Receipt, Users, AlertTriangle, Sparkles, Bot, LayoutGrid, Boxes, Store, BarChart3, LogOut, PanelLeftClose, PanelLeftOpen, Gift, Landmark } from 'lucide-react';
 
@@ -82,12 +83,49 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
         if (typeof window !== 'undefined') {
           localStorage.setItem('admin_user', JSON.stringify(res.user));
         }
+      } else if (res.code === 'OUTSIDE_OPERATING_HOURS') {
+        toast.error(res.error || 'Staff login is unavailable outside operating hours', { id: 'staff-hours-logout' });
+        router.replace(`/${slug}/admin/login`);
       }
       setLoading(false);
     }).catch(() => {
       setLoading(false);
     });
   }, [pathname, router, slug]);
+
+  // Auto-logout staff members immediately if operating hours end while logged in
+  useEffect(() => {
+    if (pathname === `/${slug}/admin/login` || !currentUser?.is_staff) return;
+
+    let cancelled = false;
+    const checkOperatingHours = async () => {
+      try {
+        const res = await fetch(`/api/admin/settings?slug=${encodeURIComponent(String(slug || ''))}`, {
+          cache: 'no-store',
+          headers: slug ? { 'x-restaurant-slug': String(slug) } : undefined,
+        });
+        const data = await res.json();
+        if (!cancelled && data.success && data.isOperatingHours === false) {
+          authService.logout('admin');
+          toast.error('Staff login is unavailable outside operating hours', { id: 'staff-hours-logout' });
+          router.replace(`/${slug}/admin/login`);
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    };
+
+    checkOperatingHours();
+    const intervalId = setInterval(checkOperatingHours, 60000);
+    const onFocus = () => checkOperatingHours();
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [pathname, slug, currentUser?.is_staff, router]);
 
   const isSuperAdminOrOwner = currentUser?.is_admin === true || (currentUser?.permissions && currentUser.permissions.includes('*'));
 

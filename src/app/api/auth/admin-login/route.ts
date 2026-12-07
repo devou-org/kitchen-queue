@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyPassword, generateAccessToken, generateRefreshToken } from '@/lib/auth';
 import { getAdminByEmail, getStaffByEmail, getRestaurantById } from '@/lib/db';
+import { checkRestaurantOperatingHours } from '@/lib/operating-hours';
 
 export async function POST(request: NextRequest) {
   try {
@@ -87,6 +88,20 @@ export async function POST(request: NextRequest) {
     if (staff && staff.is_active !== false) {
       const isValid = await verifyPassword(password, staff.password);
       if (isValid) {
+        if (staff.restaurant_id) {
+          const hoursCheck = await checkRestaurantOperatingHours(staff.restaurant_id);
+          if (!hoursCheck.isWithinOperatingHours) {
+            return NextResponse.json(
+              {
+                success: false,
+                code: 'OUTSIDE_OPERATING_HOURS',
+                error: 'Staff login is unavailable outside operating hours',
+              },
+              { status: 403 }
+            );
+          }
+        }
+
         const restaurant = staff.restaurant_id ? await getRestaurantById(staff.restaurant_id) : null;
 
         // Extract permissions
