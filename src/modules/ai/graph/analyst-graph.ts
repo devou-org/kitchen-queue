@@ -267,6 +267,8 @@ async function fetchGeminiStreamWithRetry(
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
+  const t0 = Date.now();
+  let ttft = 0;
   let buffer = '';
   let fullText = '';
   const functionCallParts: any[] = [];
@@ -302,6 +304,7 @@ async function fetchGeminiStreamWithRetry(
         const parts = chunkJson.candidates?.[0]?.content?.parts || [];
         for (const p of parts) {
           if (p.thought) continue;
+          if (!ttft) ttft = Date.now() - t0;
           rawParts.push(p);
           if (p.functionCall) {
             functionCallParts.push(p);
@@ -315,6 +318,10 @@ async function fetchGeminiStreamWithRetry(
       }
     }
   }
+
+  console.log(
+    `[gemini] ttft=${ttft}ms total=${Date.now() - t0}ms prompt=${promptTokenCount} out=${candidatesTokenCount}`
+  );
 
   return {
     text: fullText,
@@ -532,13 +539,60 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
       })),
     };
 
+    const syntheticModelTurn: GeminiContent[] =
+      state.iterations === 0
+        ? [{
+            role: 'model',
+            parts: state.pendingToolCalls.map((c) => ({
+              functionCall: { name: c.name, args: c.args || {} },
+            })),
+          }]
+        : [];
+
     return {
-      contents: [...state.contents, functionResponseMessage],
+      contents: [...state.contents, ...syntheticModelTurn, functionResponseMessage],
       pendingToolCalls: [],
       executedToolCalls: updatedExecuted,
       seenToolSignatures: nextSignatures,
       pendingConfirmations: newConfirmations,
     };
+  };
+
+  const HEADLINES: Record<string, (r: any) => string | null> = {
+    getTopProducts: (r) => {
+      const rows = r?.top_products;
+      if (!Array.isArray(rows)) return null;
+      if (rows.length === 0) return 'No product sales found for this period.';
+      const top = rows[0];
+      return `Top seller: **${top.product_name}** with **${Number(top.total_quantity_sold || 0)} sold** (₹${Number(top.total_revenue || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} revenue).`;
+    },
+    getBottomProducts: (r) => {
+      const rows = r?.bottom_products;
+      if (!Array.isArray(rows)) return null;
+      if (rows.length === 0) return 'No product sales found for this period.';
+      const item = rows[0];
+      return `Lowest-performing item: **${item.product_name}** with **${Number(item.total_quantity_sold || 0)} sold** (₹${Number(item.total_revenue || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} revenue).`;
+    },
+    getSalesSummary: (r) => {
+      if (r?.paid_revenue === undefined) return null;
+      return `Paid revenue (${r.date_from} to ${r.date_to}) is **₹${Number(r.paid_revenue || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}** across **${r.paid_orders ?? 0} orders** (AOV ₹${Number(r.average_order_value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}).`;
+    },
+    listLowStockIngredients: (r) => {
+      const rows = r?.ingredients;
+      if (!Array.isArray(rows)) return null;
+      return rows.length === 0
+        ? 'All tracked ingredients are currently well stocked.'
+        : `Found **${rows.length}** low or out-of-stock ingredient(s). Details are listed below.`;
+    },
+    getInventorySummary: (r) => {
+      if (r?.total_active_products === undefined) return null;
+      return `Inventory status: **${r.available_count ?? 0}** available, **${r.low_stock_count ?? 0}** low stock, and **${r.out_of_stock_count ?? 0}** out of stock (${r.total_active_products} active items).`;
+    },
+    listOrders: (r) => {
+      const rows = r?.orders;
+      if (!Array.isArray(rows)) return null;
+      return `Found **${rows.length}** matching order(s). Details are listed below.`;
+    },
   };
 
   const synthesizeNode = async (
@@ -552,6 +606,24 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
       return { finalAnswer: msg, streamedTokens: true };
     }
 
+    const lastExecuted = state.executedToolCalls[state.executedToolCalls.length - 1];
+    const quickHeadline =
+      state.executedToolCalls.length === 1 && lastExecuted && lastExecuted.result?.success !== false
+        ? HEADLINES[lastExecuted.name]?.(lastExecuted.result)
+        : null;
+    if (quickHeadline) {
+      emitCustom(config, { type: 'step', id: 'report', label: 'Preparing your answer', status: 'running' });
+      emitCustom(config, { type: 'token', text: quickHeadline });
+      return { finalAnswer: quickHeadline, streamedTokens: true };
+    }
+
+    // Avoid sending a dangling model functionCall turn if maxIterations exited mid-loop
+    const safeContents = [...state.contents];
+    const lastContent = safeContents[safeContents.length - 1];
+    if (lastContent?.role === 'model' && lastContent.parts?.some((p: any) => p.functionCall)) {
+      safeContents.pop();
+    }
+
     let didStreamTokens = state.streamedTokens;
     const REPORT_SYSTEM_INSTRUCTION =
       'You are Qdine AI Assistant. Summarize verified restaurant tool results concisely in ₹ (INR) where applicable. ' +
@@ -563,7 +635,7 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
         ctx.generateUrl,
         {
           contents: [
-            ...state.contents,
+            ...safeContents,
             {
               role: 'user',
               parts: [{ text: 'Give a brief 1-2 sentence headline summary of the tool results above. Do not repeat full lists or tables.' }],
@@ -621,14 +693,9 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
   };
 
   const afterTools = (state: AnalystGraphState): 'synthesize' | 'agent' => {
-    if (state.pendingConfirmations.length > 0) {
-      return 'synthesize';
-    }
-    // Fast-path single-tool execution (iterations === 0) goes straight to concise report synthesis
-    if (state.iterations === 0 && state.executedToolCalls.length > 0) {
-      return 'synthesize';
-    }
-    return 'agent';
+    if (state.pendingConfirmations.length > 0) return 'synthesize';
+    const anyFailed = state.executedToolCalls.some((c) => c.result?.success === false);
+    return anyFailed ? 'agent' : 'synthesize';
   };
 
   const shouldContinue = (state: AnalystGraphState): 'tools' | 'synthesize' | typeof END => {
