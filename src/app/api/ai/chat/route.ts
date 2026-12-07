@@ -43,6 +43,9 @@ export async function POST(request: NextRequest) {
 
     const result = await AIAnalystService.processChat({
       restaurantId: restaurant.id,
+      userId: admin.userId,
+      isAdmin: admin.isAdmin,
+      permissions: admin.permissions,
       sessionId,
       message: message.trim()
     });
