@@ -23,6 +23,17 @@ export class AIModuleRouter {
   }): Promise<ModuleRoutingResult> {
     const startTime = Date.now();
     const { message, history = [], generateUrl, signal } = params;
+
+    // Fast path: deterministic rule-based router runs in <2ms.
+    // Only invoke the extra Gemini classifier call when the deterministic router falls back (ambiguous query).
+    const fastResult = await this.resolveModules(message, history);
+    if (!fastResult.isFallback) {
+      return {
+        ...fastResult,
+        routedByAI: false,
+      };
+    }
+
     const availableModules = this.registry.getAllModuleNames();
     const moduleCatalog = availableModules
       .map((name) => {
@@ -50,7 +61,7 @@ Respond ONLY with JSON: {"modules":["..."],"needsMutation":false}`;
 
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3500);
+      const timeout = setTimeout(() => controller.abort(), 1800);
       const onExternalAbort = () => controller.abort();
       signal?.addEventListener('abort', onExternalAbort, { once: true });
       const res = await fetch(generateUrl, {
@@ -63,6 +74,7 @@ Respond ONLY with JSON: {"modules":["..."],"needsMutation":false}`;
             temperature: 0,
             maxOutputTokens: 150,
             responseMimeType: 'application/json',
+            thinkingConfig: { thinkingBudget: 0 },
           },
         }),
       }).finally(() => {

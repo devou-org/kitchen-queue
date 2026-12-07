@@ -497,32 +497,38 @@ export class AIAnalystService {
       throw new Error(msg);
     }
 
-    // 1. Resolve session ID & Access Profile
-    const [sessionId, accessProfile] = await Promise.all([
+    // 1. Resolve session ID, access profile, and model config in parallel
+    const [sessionId, accessProfile, globalConfig, maxOutputTokens] = await Promise.all([
       this.getOrCreateSession(restaurantId, params.sessionId),
       AIAccessControlService.getAccessProfile({ restaurantId, isAdmin, permissions }),
+      AIRepository.getGlobalConfig(),
+      AIRepository.getMaxOutputTokens(ANALYST_REQUEST_TYPE, 10000),
     ]);
 
     emit({ type: 'ack', message: 'Analyzing restaurant permissions & modules...', sessionId });
 
-    // 2. Save user message to database
-    await pool.query(
-      `INSERT INTO ai_chat_messages (session_id, restaurant_id, role, content)
-       VALUES ($1, $2, 'user', $3)`,
-      [sessionId, restaurantId, message]
-    );
+    // 2. Save user message & load recent history in parallel
+    const [, historyRes] = await Promise.all([
+      pool.query(
+        `INSERT INTO ai_chat_messages (session_id, restaurant_id, role, content)
+         VALUES ($1, $2, 'user', $3)`,
+        [sessionId, restaurantId, message]
+      ),
+      pool.query(
+        `SELECT role, content FROM ai_chat_messages WHERE session_id = $1 ORDER BY created_at DESC LIMIT 7`,
+        [sessionId]
+      ),
+    ]);
 
-    const globalConfig = await AIRepository.getGlobalConfig();
     const model = globalConfig.model || 'gemini-flash-latest';
     const formattedModel = model.startsWith('models/') ? model : `models/${model}`;
-    const maxOutputTokens = await AIRepository.getMaxOutputTokens(ANALYST_REQUEST_TYPE, 10000);
-
-    const historyRes = await pool.query(
-      `SELECT role, content FROM ai_chat_messages WHERE session_id = $1 ORDER BY created_at DESC LIMIT 8`,
-      [sessionId]
-    );
 
     let rawMsgs = historyRes.rows.reverse();
+    // Ensure current user message is included at the end if the concurrent SELECT ran before INSERT committed
+    const lastRow = rawMsgs[rawMsgs.length - 1];
+    if (!lastRow || lastRow.role !== 'user' || lastRow.content !== message) {
+      rawMsgs.push({ role: 'user', content: message });
+    }
     while (rawMsgs.length > 0 && rawMsgs[0].role !== 'user') {
       rawMsgs.shift();
     }
@@ -581,9 +587,12 @@ export class AIAnalystService {
       'createExpense',
       'deleteExpense',
     ]);
+    const MUTATION_VERB_RE = /\b(add|create|new|update|change|edit|modify|set|move|rename|delete|remove|deactivate|adjust|restock|increment|decrement|increase|decrease|reduce|raise|lower|replenish|deduct|bump|refill|make)\b/i;
     const hasMutationIntent = routingResult.routedByAI
       ? Boolean(routingResult.needsMutation)
-      : /\b(add|create|new|update|change|edit|modify|set|move|rename|delete|remove|deactivate|adjust|restock|increment|decrement|increase|decrease|reduce|raise|lower|replenish|deduct|bump|refill|make)\b/i.test(message);
+      : MUTATION_VERB_RE.test(message) ||
+        (Boolean(routingResult.contextInherited) &&
+          priorHistory.slice(-2).some((m: any) => MUTATION_VERB_RE.test(m?.content || '')));
 
     const rawDeclarations = this.registry.getDeclarationsForModules(
       allowedModules.length > 0 ? allowedModules : ['sales']
@@ -693,37 +702,37 @@ export class AIAnalystService {
       const finalInputTokens = totalInputTokens || estimatedInputTokens;
       const totalTokens = finalInputTokens + totalOutputTokens;
 
-      await pool.query(
-        `INSERT INTO ai_chat_messages (session_id, restaurant_id, role, content, tool_calls, tool_results, tokens_used)
-         VALUES ($1, $2, 'model', $3, $4, $5, $6)`,
-        [
-          sessionId,
+      await Promise.all([
+        pool.query(
+          `INSERT INTO ai_chat_messages (session_id, restaurant_id, role, content, tool_calls, tool_results, tokens_used)
+           VALUES ($1, $2, 'model', $3, $4, $5, $6)`,
+          [
+            sessionId,
+            restaurantId,
+            finalAnswer,
+            JSON.stringify(executedToolCalls.map(t => ({ name: t.name, args: t.args }))),
+            JSON.stringify(executedToolCalls.map(t => t.result)),
+            totalTokens
+          ]
+        ),
+        pool.query(
+          `UPDATE ai_chat_sessions
+           SET updated_at = CURRENT_TIMESTAMP,
+               title = CASE WHEN title = 'Business Analysis Chat' THEN $1 ELSE title END
+           WHERE id = $2`,
+          [message.substring(0, 50), sessionId]
+        ),
+        AIRepository.logRequestUsage({
           restaurantId,
-          finalAnswer,
-          JSON.stringify(executedToolCalls.map(t => ({ name: t.name, args: t.args }))),
-          JSON.stringify(executedToolCalls.map(t => t.result)),
-          totalTokens
-        ]
-      );
-
-      await pool.query(
-        `UPDATE ai_chat_sessions
-         SET updated_at = CURRENT_TIMESTAMP,
-             title = CASE WHEN title = 'Business Analysis Chat' THEN $1 ELSE title END
-         WHERE id = $2`,
-        [message.substring(0, 50), sessionId]
-      );
-
-      await AIRepository.logRequestUsage({
-        restaurantId,
-        requestType: ANALYST_REQUEST_TYPE,
-        model,
-        inputTokens: finalInputTokens,
-        outputTokens: totalOutputTokens,
-        totalTokens,
-        status: 'SUCCESS',
-        responseTimeMs
-      });
+          requestType: ANALYST_REQUEST_TYPE,
+          model,
+          inputTokens: finalInputTokens,
+          outputTokens: totalOutputTokens,
+          totalTokens,
+          status: 'SUCCESS',
+          responseTimeMs
+        }),
+      ]);
 
       const payload = {
         success: true,
