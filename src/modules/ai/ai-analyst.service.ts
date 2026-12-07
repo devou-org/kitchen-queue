@@ -561,53 +561,21 @@ export class AIAnalystService {
 
     const generateUrl = `https://generativelanguage.googleapis.com/v1beta/${formattedModel}:generateContent?key=${apiKey}`;
 
-    // Intent-Based Module Routing + Subscription Filtering
+    // Subscription & RBAC Permission Filtering (AI agentNode in LangGraph handles tool/module selection directly)
+    const routeStart = Date.now();
     emit({ type: 'step', id: 'understand', label: 'Understanding your request', status: 'completed' });
     emit({ type: 'step', id: 'route', label: 'Reviewing your restaurant permissions', status: 'running' });
 
-    const priorHistory = rawMsgs.slice(0, -1);
-    const routingResult = await this.router.resolveModulesWithAI({
-      message,
-      history: priorHistory,
-      generateUrl,
-      signal,
-    });
+    const allModules = this.registry.getAllModuleNames();
     const { allowed: allowedModules, locked: lockedModules } = AIAccessControlService.filterAuthorizedModules(
-      routingResult.selectedModules,
+      allModules,
       accessProfile
     );
 
-    const MUTATING_TOOLS = new Set([
-      'createProduct',
-      'updateProduct',
-      'deleteProduct',
-      'createCategory',
-      'deleteCategory',
-      'updateIngredientStock',
-      'createExpense',
-      'deleteExpense',
-    ]);
-    const MUTATION_VERB_RE = /\b(add|create|new|update|change|edit|modify|set|move|rename|delete|remove|deactivate|adjust|restock|increment|decrement|increase|decrease|reduce|raise|lower|replenish|deduct|bump|refill|make)\b/i;
-    const hasMutationIntent = routingResult.routedByAI
-      ? Boolean(routingResult.needsMutation)
-      : MUTATION_VERB_RE.test(message) ||
-        (Boolean(routingResult.contextInherited) &&
-          priorHistory.slice(-2).some((m: any) => MUTATION_VERB_RE.test(m?.content || '')));
-
-    const rawDeclarations = this.registry.getDeclarationsForModules(
+    const dynamicTools = this.registry.getDeclarationsForModules(
       allowedModules.length > 0 ? allowedModules : ['sales']
     );
-    const filteredDeclarations = rawDeclarations
-      .map(group => ({
-        functionDeclarations: hasMutationIntent
-          ? group.functionDeclarations
-          : group.functionDeclarations.filter((d: any) => !MUTATING_TOOLS.has(d.name)),
-      }))
-      .filter(group => group.functionDeclarations.length > 0);
-
-    const dynamicTools = filteredDeclarations.length > 0
-      ? filteredDeclarations
-      : this.registry.getDeclarationsForModules(['sales']);
+    const routingDurationMs = Date.now() - routeStart;
 
     emit({
       type: 'step',
@@ -744,10 +712,10 @@ export class AIAnalystService {
         routing: {
           modules: allowedModules,
           lockedModules,
-          primaryModule: routingResult.primaryModule,
-          confidence: routingResult.confidence,
-          routingDurationMs: routingResult.routingDurationMs,
-          isFallback: routingResult.isFallback
+          primaryModule: allowedModules[0] || 'sales',
+          confidence: 1,
+          routingDurationMs,
+          isFallback: false
         },
         tokens: {
           input: finalInputTokens,
