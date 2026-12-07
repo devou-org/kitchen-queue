@@ -331,6 +331,10 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
   ): Promise<Partial<AnalystGraphState>> => {
     const nextIteration = state.iterations + 1;
     let didStreamTokens = state.streamedTokens;
+    const planStepId = `plan-${nextIteration}`;
+    if (nextIteration === 1) {
+      emitCustom(config, { type: 'step', id: planStepId, label: 'Analyzing your question', status: 'running' });
+    }
 
     const result = await fetchGeminiStreamWithRetry(
       ctx.generateUrl,
@@ -341,6 +345,9 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
         generationConfig: { maxOutputTokens: ctx.maxOutputTokens, temperature: 0.2 },
       },
       (tokenText) => {
+        if (nextIteration === 1) {
+          emitCustom(config, { type: 'step', id: planStepId, label: 'Analyzed your question', status: 'completed' });
+        }
         if (!didStreamTokens) {
           emitCustom(config, { type: 'step', id: 'report', label: 'Preparing your answer', status: 'running' });
           didStreamTokens = true;
@@ -349,6 +356,10 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
       },
       ctx.signal
     );
+
+    if (nextIteration === 1) {
+      emitCustom(config, { type: 'step', id: planStepId, label: 'Analyzed your question', status: 'completed' });
+    }
 
     const totalInputTokens = state.totalInputTokens + result.promptTokenCount;
     const totalOutputTokens = state.totalOutputTokens + result.candidatesTokenCount;
