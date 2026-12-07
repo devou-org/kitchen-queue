@@ -290,6 +290,7 @@ async function fetchGeminiStreamWithRetry(
 
         const parts = chunkJson.candidates?.[0]?.content?.parts || [];
         for (const p of parts) {
+          if (p.thought) continue;
           rawParts.push(p);
           if (p.functionCall) {
             functionCallParts.push(p);
