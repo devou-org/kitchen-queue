@@ -332,6 +332,84 @@ Core Rules:
    - No unnecessary recommendations or filler text unless explicitly requested.
    - Format currency in INR (₹). Short 2-4 bullet points max.`;
 
+function resolveSimpleReadOnlyToolCall(
+  message: string,
+  allowedToolNames: Set<string>
+): Array<{ name: string; args: Record<string, any> }> {
+  const q = (message || '').trim();
+  if (!q || q.length > 140) return [];
+  if (/\b(add|create|new|update|change|edit|modify|set|move|rename|delete|remove|deactivate|adjust|restock|increment|decrement|increase|decrease|reduce|raise|lower|replenish|deduct|bump|refill|make)\b/i.test(q)) {
+    return [];
+  }
+
+  const now = new Date();
+  const fmt = (d: Date) => d.toISOString().split('T')[0];
+  const today = fmt(now);
+  const yesterdayDate = new Date(now);
+  yesterdayDate.setDate(now.getDate() - 1);
+  const yesterday = fmt(yesterdayDate);
+  const weekStartDate = new Date(now);
+  weekStartDate.setDate(now.getDate() - 6);
+  const weekStart = fmt(weekStartDate);
+  const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+
+  let startDate = weekStart;
+  let endDate = today;
+  if (/\byesterday\b/i.test(q) && !/\btoday\b/i.test(q)) {
+    startDate = yesterday;
+    endDate = yesterday;
+  } else if (/\btoday\b/i.test(q) && !/\byesterday\b/i.test(q)) {
+    startDate = today;
+    endDate = today;
+  } else if (/\bthis month\b/i.test(q)) {
+    startDate = monthStart;
+    endDate = today;
+  } else if (/\blast week\b/i.test(q)) {
+    const lwEnd = new Date(now);
+    lwEnd.setDate(now.getDate() - 7);
+    const lwStart = new Date(now);
+    lwStart.setDate(now.getDate() - 13);
+    startDate = fmt(lwStart);
+    endDate = fmt(lwEnd);
+  }
+
+  const limitMatch = q.match(/\b(?:top|bottom|first|last)\s+(\d{1,2})\b/i);
+  const limit = limitMatch ? Math.min(20, Math.max(1, Number(limitMatch[1]))) : 5;
+
+  if (/\b(top|best\s*selling|most\s*sold|popular)\b.*\b(items?|products?|dishes?|sellers?)\b/i.test(q) && allowedToolNames.has('getTopProducts')) {
+    return [{ name: 'getTopProducts', args: { startDate, endDate, limit } }];
+  }
+  if (/\b(bottom|worst|least|slowest)\b.*\b(items?|products?|dishes?|movers?|moving)\b/i.test(q) && allowedToolNames.has('getBottomProducts')) {
+    return [{ name: 'getBottomProducts', args: { startDate, endDate, limit } }];
+  }
+  if (/\b(low\s*(?:in\s*)?stock|out\s*of\s*stock)\b/i.test(q) && allowedToolNames.has('listLowStockIngredients')) {
+    return [{ name: 'listLowStockIngredients', args: {} }];
+  }
+  if (/\b(cancellation|cancelled)\b/i.test(q) && allowedToolNames.has('getCancellationRate')) {
+    return [{ name: 'getCancellationRate', args: { startDate, endDate } }];
+  }
+  if (/\b(peak|rush\s*hours?|time\s*of\s*day|hourly\s*sales)\b/i.test(q) && allowedToolNames.has('getHourlySales')) {
+    return [{ name: 'getHourlySales', args: { startDate, endDate } }];
+  }
+  if (/\byesterday\b.*\bvs\b.*\btoday\b|\btoday\b.*\bvs\b.*\byesterday\b/i.test(q) && allowedToolNames.has('comparePeriods')) {
+    return [{
+      name: 'comparePeriods',
+      args: { currentStart: today, currentEnd: today, previousStart: yesterday, previousEnd: yesterday },
+    }];
+  }
+  if (/\b(sales\s*summary|how\s*much\s*did\s*we\s*sell|total\s*sales)\b/i.test(q) && allowedToolNames.has('getSalesSummary')) {
+    return [{ name: 'getSalesSummary', args: { startDate, endDate } }];
+  }
+  if (/\b(table\s*occupancy|occupied\s*tables?|vacant\s*tables?|free\s*tables?)\b/i.test(q) && allowedToolNames.has('getTableOccupancy')) {
+    return [{ name: 'getTableOccupancy', args: {} }];
+  }
+  if (/\b(pending\s*orders?|active\s*orders?)\b/i.test(q) && allowedToolNames.has('listOrders')) {
+    return [{ name: 'listOrders', args: { status: 'PENDING', limit: 20 } }];
+  }
+
+  return [];
+}
+
 export class AIAnalystService {
   private static registry: AIModuleRegistry = createDefaultAIModuleRegistry();
   private static router: AIModuleRouter = new AIModuleRouter(AIAnalystService.registry);
@@ -485,7 +563,6 @@ export class AIAnalystService {
     const { restaurantId, message, userId = 'admin', isAdmin = true, permissions, signal } = params;
     const startTime = Date.now();
 
-    emit({ type: 'ack', message: 'Understanding your request...' });
     emit({ type: 'step', id: 'understand', label: 'Understanding your request', status: 'running' });
 
     // Check credits before proceeding
@@ -505,7 +582,7 @@ export class AIAnalystService {
       AIRepository.getMaxOutputTokens(ANALYST_REQUEST_TYPE, 10000),
     ]);
 
-    emit({ type: 'ack', message: 'Analyzing restaurant permissions & modules...', sessionId });
+    emit({ type: 'ack', message: 'Reviewing your restaurant permissions...', sessionId });
 
     // 2. Save user message & load recent history in parallel
     const [, historyRes] = await Promise.all([
@@ -563,8 +640,7 @@ export class AIAnalystService {
 
     // Subscription & RBAC Permission Filtering (AI agentNode in LangGraph handles tool/module selection directly)
     const routeStart = Date.now();
-    emit({ type: 'step', id: 'understand', label: 'Understanding your request', status: 'completed' });
-    emit({ type: 'step', id: 'route', label: 'Reviewing your restaurant permissions', status: 'running' });
+    emit({ type: 'step', id: 'understand', label: 'Understood your request', status: 'completed' });
 
     const allModules = this.registry.getAllModuleNames();
     const { allowed: allowedModules, locked: lockedModules } = AIAccessControlService.filterAuthorizedModules(
@@ -575,6 +651,10 @@ export class AIAnalystService {
     const dynamicTools = this.registry.getDeclarationsForModules(
       allowedModules.length > 0 ? allowedModules : ['sales']
     );
+    const allowedToolNames = new Set<string>(
+      dynamicTools.flatMap((g: any) => (g.functionDeclarations || []).map((d: any) => d.name))
+    );
+    const fastPendingToolCalls = resolveSimpleReadOnlyToolCall(message, allowedToolNames);
     const routingDurationMs = Date.now() - routeStart;
 
     emit({
@@ -616,7 +696,7 @@ export class AIAnalystService {
       const stream = await analystGraph.stream(
         {
           contents: [...contents],
-          pendingToolCalls: [],
+          pendingToolCalls: fastPendingToolCalls,
           executedToolCalls: [],
           seenToolSignatures: [],
           pendingConfirmations: [],

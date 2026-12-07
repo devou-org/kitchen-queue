@@ -205,6 +205,7 @@ async function fetchGeminiStreamWithRetry(
   const streamUrl = toStreamUrl(generateUrl);
   let response: Response | null = null;
   let lastError: any = null;
+  let requestBody = body;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     if (signal?.aborted) {
@@ -215,11 +216,21 @@ async function fetchGeminiStreamWithRetry(
       response = await fetch(streamUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify(requestBody),
         signal,
       });
 
       if (response.ok) break;
+
+      if (
+        response.status === 400 &&
+        requestBody?.generationConfig?.thinkingConfig &&
+        attempt < maxRetries
+      ) {
+        const { thinkingConfig: _removed, ...restGen } = requestBody.generationConfig;
+        requestBody = { ...requestBody, generationConfig: restGen };
+        continue;
+      }
 
       if ((response.status === 503 || response.status === 429) && attempt < maxRetries) {
         const delayMs = getRetryDelayMs(response.headers.get('retry-after'), attempt);
@@ -342,7 +353,11 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
         contents: state.contents,
         systemInstruction: { parts: [{ text: ctx.dynamicSystemInstruction }] },
         tools: ctx.dynamicTools,
-        generationConfig: { maxOutputTokens: ctx.maxOutputTokens, temperature: 0.2 },
+        generationConfig: {
+          maxOutputTokens: ctx.maxOutputTokens,
+          temperature: 0.2,
+          thinkingConfig: { thinkingBudget: 0 },
+        },
       },
       (tokenText) => {
         if (nextIteration === 1) {
@@ -538,6 +553,11 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
     }
 
     let didStreamTokens = state.streamedTokens;
+    const REPORT_SYSTEM_INSTRUCTION =
+      'You are Qdine AI Assistant. Summarize verified restaurant tool results concisely in ₹ (INR) where applicable. ' +
+      'When tabular, list, or breakdown data is returned (top/bottom products, sales summary, hourly/category/table breakdown, low stock, orders), ' +
+      'write ONLY a brief 1-2 sentence key takeaway (for example: top item + count/revenue, or headline total) because the full table/chart is rendered automatically below your message. Do NOT repeat all rows as bullet points.';
+
     try {
       const synthResult = await fetchGeminiStreamWithRetry(
         ctx.generateUrl,
@@ -546,11 +566,15 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
             ...state.contents,
             {
               role: 'user',
-              parts: [{ text: 'Provide a concise, direct summary of the tool results above to answer the user.' }],
+              parts: [{ text: 'Give a brief 1-2 sentence headline summary of the tool results above. Do not repeat full lists or tables.' }],
             },
           ],
-          systemInstruction: { parts: [{ text: ctx.systemInstructionBase }] },
-          generationConfig: { maxOutputTokens: ctx.maxOutputTokens, temperature: 0.2 },
+          systemInstruction: { parts: [{ text: REPORT_SYSTEM_INSTRUCTION }] },
+          generationConfig: {
+            maxOutputTokens: Math.min(ctx.maxOutputTokens, 512),
+            temperature: 0.2,
+            thinkingConfig: { thinkingBudget: 0 },
+          },
         },
         (tokenText) => {
           if (!didStreamTokens) {
@@ -589,6 +613,24 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
     }
   };
 
+  const shouldStartWithTools = (state: AnalystGraphState): 'tools' | 'agent' => {
+    if (state.pendingToolCalls.length > 0) {
+      return 'tools';
+    }
+    return 'agent';
+  };
+
+  const afterTools = (state: AnalystGraphState): 'synthesize' | 'agent' => {
+    if (state.pendingConfirmations.length > 0) {
+      return 'synthesize';
+    }
+    // Fast-path single-tool execution (iterations === 0) goes straight to concise report synthesis
+    if (state.iterations === 0 && state.executedToolCalls.length > 0) {
+      return 'synthesize';
+    }
+    return 'agent';
+  };
+
   const shouldContinue = (state: AnalystGraphState): 'tools' | 'synthesize' | typeof END => {
     if (state.pendingToolCalls.length > 0 && state.iterations < maxIterations) {
       return 'tools';
@@ -603,13 +645,19 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
     .addNode('agent', agentNode)
     .addNode('tools', toolsNode)
     .addNode('synthesize', synthesizeNode)
-    .addEdge(START, 'agent')
+    .addConditionalEdges(START, shouldStartWithTools, {
+      tools: 'tools',
+      agent: 'agent',
+    })
     .addConditionalEdges('agent', shouldContinue, {
       tools: 'tools',
       synthesize: 'synthesize',
       [END]: END,
     })
-    .addEdge('tools', 'agent')
+    .addConditionalEdges('tools', afterTools, {
+      synthesize: 'synthesize',
+      agent: 'agent',
+    })
     .addEdge('synthesize', END)
     .compile({ checkpointer: postgresCheckpointer });
 }
