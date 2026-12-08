@@ -361,6 +361,15 @@ export default function AdminProducts() {
 
   const primaryColor = restaurant?.primary_color || '#800020';
 
+  const cycleStatusFilter = () => {
+    setStatusFilter((prev) => {
+      if (prev === 'ALL') return 'AVAILABLE';
+      if (prev === 'AVAILABLE') return 'LOW_STOCK';
+      if (prev === 'LOW_STOCK') return 'OUT_OF_STOCK';
+      return 'ALL';
+    });
+  };
+
   const filtered = products.filter(p => {
     const matchSearch = p.name.toLowerCase().includes(search.toLowerCase()) ||
       p.category.toLowerCase().includes(search.toLowerCase());
@@ -870,57 +879,72 @@ export default function AdminProducts() {
                   <th>Price</th>
                   {showOnlineOrdering && <th>Stock / Buffer</th>}
                   <th>
-                    <CustomSelect
-                      options={[
-                        { value: 'ALL', label: 'All Status' },
-                        { value: 'AVAILABLE', label: 'Available' },
-                        { value: 'LOW_STOCK', label: 'Low Stock' },
-                        { value: 'OUT_OF_STOCK', label: 'Out of Stock' },
-                      ]}
-                      value={statusFilter}
-                      onChange={(val) => setStatusFilter((val as 'ALL' | ProductStatus) || 'ALL')}
-                      style={{ width: 'auto', display: 'inline-block' }}
-                      dropdownStyle={{ minWidth: '150px', left: 0 }}
-                      renderTrigger={(isOpen) => (
-                        <button
-                          type="button"
-                          title="Filter by status"
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            background: statusFilter !== 'ALL' ? '#F1F5F9' : 'transparent',
-                            border: 'none',
-                            borderRadius: '6px',
-                            padding: statusFilter !== 'ALL' ? '3px 7px' : '2px 4px',
-                            marginLeft: '-4px',
-                            fontSize: 'inherit',
-                            fontWeight: 'inherit',
-                            letterSpacing: 'inherit',
-                            textTransform: 'uppercase',
-                            color: statusFilter !== 'ALL' ? primaryColor : 'inherit',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <span>
-                            {statusFilter === 'ALL'
-                              ? 'Status'
-                              : statusFilter === 'AVAILABLE'
-                                ? 'Available'
-                                : statusFilter === 'LOW_STOCK'
-                                  ? 'Low Stock'
-                                  : 'Out of Stock'}
-                          </span>
-                          <ChevronDown
-                            size={13}
-                            style={{
-                              transform: isOpen ? 'rotate(180deg)' : 'rotate(0deg)',
-                              transition: 'transform 0.15s ease',
-                            }}
-                          />
-                        </button>
-                      )}
-                    />
+                    <button
+                      type="button"
+                      onClick={cycleStatusFilter}
+                      title={
+                        statusFilter === 'ALL'
+                          ? 'Click to filter: Available only'
+                          : statusFilter === 'AVAILABLE'
+                            ? 'Showing Available • Click for Low Stock'
+                            : statusFilter === 'LOW_STOCK'
+                              ? 'Showing Low Stock • Click for Out of Stock'
+                              : 'Showing Out of Stock • Click for All'
+                      }
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        background: 'transparent',
+                        border: 'none',
+                        padding: 0,
+                        fontSize: 'inherit',
+                        fontWeight: 'inherit',
+                        letterSpacing: 'inherit',
+                        textTransform: 'uppercase',
+                        color: 'inherit',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span>
+                        {statusFilter === 'ALL'
+                          ? 'Status'
+                          : statusFilter === 'AVAILABLE'
+                            ? 'Status · Available'
+                            : statusFilter === 'LOW_STOCK'
+                              ? 'Status · Low Stock'
+                              : 'Status · Out of Stock'}
+                      </span>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          width: '20px',
+                          height: '20px',
+                          borderRadius: '5px',
+                          background:
+                            statusFilter === 'AVAILABLE'
+                              ? '#DCFCE7'
+                              : statusFilter === 'LOW_STOCK'
+                                ? '#FEF3C7'
+                                : statusFilter === 'OUT_OF_STOCK'
+                                  ? '#FEE2E2'
+                                  : '#F1F5F9',
+                          color:
+                            statusFilter === 'AVAILABLE'
+                              ? '#15803D'
+                              : statusFilter === 'LOW_STOCK'
+                                ? '#D97706'
+                                : statusFilter === 'OUT_OF_STOCK'
+                                  ? '#DC2626'
+                                  : '#64748B',
+                          transition: 'all 0.15s ease',
+                        }}
+                      >
+                        {statusFilter === 'ALL' ? <ArrowUpDown size={12} /> : <ArrowUp size={12} />}
+                      </span>
+                    </button>
                   </th>
                   <th style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
