@@ -562,16 +562,16 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
     getTopProducts: (r) => {
       const rows = r?.top_products;
       if (!Array.isArray(rows)) return null;
-      if (rows.length === 0) return 'No product sales found for this period.';
+      if (rows.length === 0) return `No product sales found for ${r.date_from} to ${r.date_to}.`;
       const top = rows[0];
-      return `Top seller: **${top.product_name}** with **${Number(top.total_quantity_sold || 0)} sold** (₹${Number(top.total_revenue || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} revenue).`;
+      return `Top seller (${r.date_from} to ${r.date_to}): **${top.product_name}** with **${Number(top.total_quantity_sold || 0)} sold** (₹${Number(top.total_revenue || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} revenue).`;
     },
     getBottomProducts: (r) => {
       const rows = r?.bottom_products;
       if (!Array.isArray(rows)) return null;
-      if (rows.length === 0) return 'No product sales found for this period.';
+      if (rows.length === 0) return `No product sales found for ${r.date_from} to ${r.date_to}.`;
       const item = rows[0];
-      return `Lowest-performing item: **${item.product_name}** with **${Number(item.total_quantity_sold || 0)} sold** (₹${Number(item.total_revenue || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} revenue).`;
+      return `Lowest-performing item (${r.date_from} to ${r.date_to}): **${item.product_name}** with **${Number(item.total_quantity_sold || 0)} sold** (₹${Number(item.total_revenue || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} revenue).`;
     },
     getSalesSummary: (r) => {
       if (r?.paid_revenue === undefined) return null;

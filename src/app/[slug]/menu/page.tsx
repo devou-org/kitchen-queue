@@ -22,8 +22,8 @@ const STATUS_BADGE: Record<ProductStatus, { label: string; class: string }> = {
 
 const STATUS_ORDER: Record<ProductStatus, number> = {
   AVAILABLE: 1,
-  LOW_STOCK: 2,
-  OUT_OF_STOCK: 3,
+  LOW_STOCK: 1,
+  OUT_OF_STOCK: 2,
 };
 
 const DietaryIcon = ({ preference }: { preference?: string }) => {
