@@ -91,6 +91,7 @@ export default function AdminProducts() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [dietaryFilter, setDietaryFilter] = useState<DietaryPreferenceFilter>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | ProductStatus>('ALL');
 
   // Delete Confirmation Modal state
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -365,7 +366,8 @@ export default function AdminProducts() {
       p.category.toLowerCase().includes(search.toLowerCase());
     const pref = p.dietary_preference || 'NON_VEG';
     const matchDietary = dietaryFilter === 'ALL' || (dietaryFilter === 'VEG' ? pref === 'VEG' : pref === 'NON_VEG');
-    return matchSearch && matchDietary;
+    const matchStatus = statusFilter === 'ALL' || p.status === statusFilter;
+    return matchSearch && matchDietary && matchStatus;
   });
 
   return (
@@ -671,10 +673,24 @@ export default function AdminProducts() {
               )}
             </div>
 
-            {/* Filters Row: Dietary, Desktop Reorder & Mobile More Dropdown */}
+            {/* Filters Row: Dietary, Status, Desktop Reorder & Mobile More Dropdown */}
             <div className="products-filters-row">
               <div className="products-dietary-wrapper">
                 <DietaryFilter value={dietaryFilter} onChange={setDietaryFilter} />
+              </div>
+
+              <div className="products-status-filter-wrapper" style={{ borderLeft: '1px solid #E2E8F0', paddingLeft: '8px', display: 'flex', alignItems: 'center', height: '32px', flexShrink: 0 }}>
+                <CustomSelect
+                  options={[
+                    { value: 'ALL', label: 'All Status' },
+                    { value: 'AVAILABLE', label: 'Available' },
+                    { value: 'LOW_STOCK', label: 'Low Stock' },
+                    { value: 'OUT_OF_STOCK', label: 'Out of Stock' },
+                  ]}
+                  value={statusFilter}
+                  onChange={(val) => setStatusFilter((val as 'ALL' | ProductStatus) || 'ALL')}
+                  style={{ width: '130px' }}
+                />
               </div>
 
               {/* Desktop Reorder Categories & Menu Items Button */}
