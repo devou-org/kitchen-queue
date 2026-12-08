@@ -906,15 +906,7 @@ export default function AdminProducts() {
                         cursor: 'pointer',
                       }}
                     >
-                      <span>
-                        {statusFilter === 'ALL'
-                          ? 'Status'
-                          : statusFilter === 'AVAILABLE'
-                            ? 'Status · Available'
-                            : statusFilter === 'LOW_STOCK'
-                              ? 'Status · Low Stock'
-                              : 'Status · Out of Stock'}
-                      </span>
+                      <span>Status</span>
                       <span
                         style={{
                           display: 'inline-flex',
