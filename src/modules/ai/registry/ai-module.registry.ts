@@ -1,4 +1,4 @@
-import { IAIModule, AIModuleName, AIExecutionContext } from '../modules/ai-module.interface';
+import { IAIModule, AIModuleName, AIExecutionContext, AIToolEntry } from '../modules/ai-module.interface';
 import { SalesAIModule } from '../modules/sales/sales.module';
 import { TablesAIModule } from '../modules/tables/tables.module';
 import { InventoryAIModule } from '../modules/inventory/inventory.module';
@@ -59,6 +59,44 @@ export class AIModuleRegistry {
     }
 
     return [{ functionDeclarations: combinedDeclarations }];
+  }
+
+  /**
+   * Returns all registered tools with their module and metadata (examples/notFor)
+   */
+  getAllToolEntries(moduleNames?: AIModuleName[]): AIToolEntry[] {
+    const targetModules = moduleNames || this.getAllModuleNames();
+    const entries: AIToolEntry[] = [];
+    const seenNames = new Set<string>();
+
+    for (const name of targetModules) {
+      const mod = this.modules.get(name);
+      if (!mod) continue;
+      const metaMap = mod.getToolMetadata?.() || {};
+      for (const decl of mod.getFunctionDeclarations()) {
+        if (seenNames.has(decl.name)) continue;
+        seenNames.add(decl.name);
+        entries.push({
+          name: decl.name,
+          module: name,
+          declaration: decl,
+          metadata: metaMap[decl.name] || { examples: [] },
+        });
+      }
+    }
+    return entries;
+  }
+
+  /**
+   * Returns only tools authorized by BOTH subscription and user RBAC permissions
+   */
+  getAuthorizedToolEntries(
+    moduleNames: AIModuleName[],
+    accessProfile: import('../security/ai-access-control.service').RestaurantAccessProfile
+  ): AIToolEntry[] {
+    return this.getAllToolEntries(moduleNames).filter((entry) =>
+      AIAccessControlService.isToolAuthorized(entry.name, accessProfile)
+    );
   }
 
   /**

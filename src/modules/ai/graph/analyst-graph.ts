@@ -1,7 +1,9 @@
 import { Annotation, END, START, StateGraph, LangGraphRunnableConfig } from '@langchain/langgraph';
 import type { GeminiContent } from '../ai.service';
+import type { AIToolEntry } from '../modules/ai-module.interface';
 import type { AIModuleRegistry } from '../registry/ai-module.registry';
 import type { RestaurantAccessProfile } from '../security/ai-access-control.service';
+import { AIToolSelectorService, SEARCH_TOOLS_DECLARATION } from '../services/ai-tool-selector.service';
 import { classifyAIError } from '../errors/ai-error-handler';
 import type { AIStreamEvent } from '../ai-analyst.service';
 import { postgresCheckpointer } from './postgres-checkpointer';
@@ -126,6 +128,10 @@ export const AnalystGraphAnnotation = Annotation.Root({
     reducer: (_, next) => next,
     default: () => [],
   }),
+  stickyTools: Annotation<string[]>({
+    reducer: (prev, next) => Array.from(new Set([...(prev || []), ...(next || [])])),
+    default: () => [],
+  }),
   pendingConfirmations: Annotation<any[]>({
     reducer: (_, next) => next,
     default: () => [],
@@ -160,13 +166,34 @@ export interface AnalystGraphContext {
   sessionId: string;
   accessProfile: RestaurantAccessProfile;
   generateUrl: string;
+  apiKey?: string;
   maxOutputTokens: number;
   dynamicTools: any[];
+  authorizedToolEntries: AIToolEntry[];
   dynamicSystemInstruction: string;
   systemInstructionBase: string;
   maxIterations?: number;
   registry: AIModuleRegistry;
   signal?: AbortSignal;
+}
+
+function buildToolSelectionQuery(contents: GeminiContent[], stickyTools: string[]): string {
+  const userTextTurns: string[] = [];
+  for (const msg of contents) {
+    if (msg.role !== 'user') continue;
+    const text = (msg.parts || [])
+      .map((p: any) => (typeof p.text === 'string' ? p.text : ''))
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    if (text) userTextTurns.push(text);
+  }
+  const lastMsg = userTextTurns[userTextTurns.length - 1] || '';
+  const prevMsg = userTextTurns.length > 1 ? userTextTurns[userTextTurns.length - 2] : '';
+  const parts = [lastMsg];
+  if (prevMsg) parts.push(`Previous question: ${prevMsg}`);
+  if (stickyTools.length > 0) parts.push(`Recent tools: ${stickyTools.join(', ')}`);
+  return parts.filter(Boolean).join(' | ');
 }
 
 function toStreamUrl(generateUrl: string): string {
@@ -354,43 +381,118 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
       emitCustom(config, { type: 'step', id: planStepId, label: 'Analyzing your question', status: 'running' });
     }
 
-    const result = await fetchGeminiStreamWithRetry(
-      ctx.generateUrl,
-      {
-        contents: state.contents,
+    let currentSticky = [...(state.stickyTools || [])];
+    let currentContents = [...state.contents];
+    let totalInputTokens = state.totalInputTokens;
+    let totalOutputTokens = state.totalOutputTokens;
+
+    const buildToolsPayload = async (queryText: string) => {
+      if (!ctx.authorizedToolEntries || ctx.authorizedToolEntries.length === 0) {
+        return [] as any[];
+      }
+      const selection = await AIToolSelectorService.selectTools(
+        queryText,
+        ctx.authorizedToolEntries,
+        {
+          k: 12,
+          stickyTools: currentSticky,
+          apiKey: ctx.apiKey,
+          signal: ctx.signal,
+        }
+      );
+      const decls = selection.tools.map((t) => t.declaration);
+      if (decls.length > 0 && ctx.authorizedToolEntries.length > decls.length) {
+        decls.push(SEARCH_TOOLS_DECLARATION);
+      }
+      return decls.length > 0 ? [{ functionDeclarations: decls }] : [];
+    };
+
+    const selectionQuery = buildToolSelectionQuery(currentContents, currentSticky);
+    let selectedToolsPayload = await buildToolsPayload(selectionQuery);
+
+    const callAgent = async (contentsToSend: GeminiContent[], toolsToSend: any[]) => {
+      const reqBody: any = {
+        contents: contentsToSend,
         systemInstruction: { parts: [{ text: ctx.dynamicSystemInstruction }] },
-        tools: ctx.dynamicTools,
         generationConfig: {
           maxOutputTokens: ctx.maxOutputTokens,
           temperature: 0.2,
           thinkingConfig: { thinkingBudget: 0 },
         },
-      },
-      (tokenText) => {
-        if (nextIteration === 1) {
-          emitCustom(config, { type: 'step', id: planStepId, label: 'Analyzed your question', status: 'completed' });
-        }
-        if (!didStreamTokens) {
-          emitCustom(config, { type: 'step', id: 'report', label: 'Preparing your answer', status: 'running' });
-          didStreamTokens = true;
-        }
-        emitCustom(config, { type: 'token', text: tokenText });
-      },
-      ctx.signal
-    );
+      };
+      if (toolsToSend.length > 0) {
+        reqBody.tools = toolsToSend;
+      }
+
+      return fetchGeminiStreamWithRetry(
+        ctx.generateUrl,
+        reqBody,
+        (tokenText) => {
+          if (nextIteration === 1) {
+            emitCustom(config, { type: 'step', id: planStepId, label: 'Analyzed your question', status: 'completed' });
+          }
+          if (!didStreamTokens) {
+            emitCustom(config, { type: 'step', id: 'report', label: 'Preparing your answer', status: 'running' });
+            didStreamTokens = true;
+          }
+          emitCustom(config, { type: 'token', text: tokenText });
+        },
+        ctx.signal
+      );
+    };
+
+    let result = await callAgent(currentContents, selectedToolsPayload);
+    totalInputTokens += result.promptTokenCount;
+    totalOutputTokens += result.candidatesTokenCount;
+
+    // Optional search_tools fallback if the model found no suitable tool in the shortlist
+    const searchCallPart = result.functionCallParts.find((p: any) => p.functionCall?.name === 'search_tools');
+    if (searchCallPart && ctx.authorizedToolEntries.length > 0) {
+      const searchQuery = String(searchCallPart.functionCall?.args?.query || selectionQuery);
+      const discovered = await AIToolSelectorService.selectTools(
+        searchQuery,
+        ctx.authorizedToolEntries,
+        { k: 8, stickyTools: currentSticky, apiKey: ctx.apiKey, signal: ctx.signal }
+      );
+      currentSticky = Array.from(new Set([...currentSticky, ...discovered.selectedNames]));
+      currentContents = [
+        ...currentContents,
+        { role: 'model', parts: [searchCallPart] },
+        {
+          role: 'user',
+          parts: [
+            {
+              functionResponse: {
+                name: 'search_tools',
+                response: {
+                  matched_tools: discovered.tools.map((t) => ({
+                    name: t.name,
+                    module: t.module,
+                    description: t.declaration?.description || '',
+                  })),
+                },
+              },
+            },
+          ],
+        },
+      ];
+      selectedToolsPayload = await buildToolsPayload(`${selectionQuery} | ${searchQuery}`);
+      result = await callAgent(currentContents, selectedToolsPayload);
+      totalInputTokens += result.promptTokenCount;
+      totalOutputTokens += result.candidatesTokenCount;
+    }
 
     if (nextIteration === 1) {
       emitCustom(config, { type: 'step', id: planStepId, label: 'Analyzed your question', status: 'completed' });
     }
 
-    const totalInputTokens = state.totalInputTokens + result.promptTokenCount;
-    const totalOutputTokens = state.totalOutputTokens + result.candidatesTokenCount;
+    const nonSearchCalls = result.functionCallParts.filter((p: any) => p.functionCall?.name !== 'search_tools');
 
-    if (result.functionCallParts.length > 0) {
+    if (nonSearchCalls.length > 0) {
       const seenSet = new Set(state.seenToolSignatures);
       const freshCalls: PendingToolCall[] = [];
 
-      for (const part of result.functionCallParts) {
+      for (const part of nonSearchCalls) {
         const name = part.functionCall.name;
         const args = part.functionCall.args || {};
         const sig = `${name}::${JSON.stringify(args)}`;
@@ -403,19 +505,22 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
         return {
           iterations: nextIteration,
           pendingToolCalls: [],
+          stickyTools: currentSticky,
           streamedTokens: didStreamTokens,
           totalInputTokens,
           totalOutputTokens,
         };
       }
 
+      const updatedSticky = Array.from(new Set([...currentSticky, ...freshCalls.map((c) => c.name)]));
       return {
         iterations: nextIteration,
         contents: [
-          ...state.contents,
-          { role: 'model', parts: result.functionCallParts },
+          ...currentContents,
+          { role: 'model', parts: nonSearchCalls },
         ],
         pendingToolCalls: freshCalls,
+        stickyTools: updatedSticky,
         streamedTokens: didStreamTokens,
         totalInputTokens,
         totalOutputTokens,
@@ -426,6 +531,7 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
       iterations: nextIteration,
       finalAnswer: result.text,
       pendingToolCalls: [],
+      stickyTools: currentSticky,
       streamedTokens: didStreamTokens,
       totalInputTokens,
       totalOutputTokens,

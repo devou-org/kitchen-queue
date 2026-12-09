@@ -1,5 +1,5 @@
-import { IAIModule, AIModuleName, AIExecutionContext } from '../ai-module.interface';
-import { PRODUCTS_TOOLS_DECLARATIONS } from './products.declarations';
+import { IAIModule, AIModuleName, AIExecutionContext, AIToolMetadata } from '../ai-module.interface';
+import { PRODUCTS_TOOLS_DECLARATIONS, PRODUCTS_TOOL_METADATA } from './products.declarations';
 import { ProductsService } from '@/modules/products/products.service';
 import { getCategories } from '@/lib/db';
 import { AIConfirmationService } from '../../security/ai-confirmation.service';
@@ -11,6 +11,10 @@ export class ProductsAIModule implements IAIModule {
 
   getFunctionDeclarations(): any[] {
     return PRODUCTS_TOOLS_DECLARATIONS;
+  }
+
+  getToolMetadata(): Record<string, AIToolMetadata> {
+    return PRODUCTS_TOOL_METADATA;
   }
 
   async execute(functionName: string, args: any, context: AIExecutionContext): Promise<any> {
