@@ -1,11 +1,12 @@
 'use client';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter, useParams } from 'next/navigation';
 import { toast, Toaster } from 'react-hot-toast';
 import { useRestaurant, invalidateRestaurantCache } from '@/hooks/useRestaurant';
 import PhoneInput from 'react-phone-number-input';
 import 'react-phone-number-input/style.css';
-import { Store, Eye, Tag, Sparkles, Receipt, MapPin, Navigation, Compass, Loader2, KeyRound, Mail, Lock, ShieldCheck, EyeOff, Save, Printer, ChevronDown, ChevronRight, ChevronsUpDown, UtensilsCrossed, QrCode, Power, ChefHat, Monitor, CheckCircle2 } from 'lucide-react';
+import { Store, Eye, Tag, Sparkles, Receipt, MapPin, Navigation, Compass, Loader2, KeyRound, Mail, Lock, ShieldCheck, EyeOff, Save, Printer, ChevronDown, ChevronRight, ChevronsUpDown, UtensilsCrossed, QrCode, Power, ChefHat, Monitor, CheckCircle2, AlertTriangle, RotateCcw, X } from 'lucide-react';
 import { AdminContentWrapper } from '@/components/AdminContentWrapper';
 import { AdminPageHeader } from '@/components/AdminPageHeader';
 import { LayoutMaximizeToggle } from '@/components/LayoutMaximizeToggle';
@@ -99,10 +100,16 @@ function CollapsibleCard({
 }
 
 export default function AdminSettings() {
+  const router = useRouter();
   const params = useParams();
   const slug = params?.slug as string;
   const { restaurant, loading, refresh } = useRestaurant();
   const [saving, setSaving] = useState(false);
+  const [portalMounted, setPortalMounted] = useState(false);
+
+  useEffect(() => {
+    setPortalMounted(true);
+  }, []);
 
   // Standalone plans (Digital Menu & Queue Management) do not need kitchen workflows or hardware auto-printing
   const isStandalone = restaurant?.selected_product === 'DIGITAL_MENU' ||
@@ -235,6 +242,142 @@ export default function AdminSettings() {
   const [openingTime, setOpeningTime] = useState('09:00:00');
   const [closingTime, setClosingTime] = useState('22:00:00');
   const [rolloverTime, setRolloverTime] = useState('00:00:00');
+  const [pendingNavigationUrl, setPendingNavigationUrl] = useState<string | null>(null);
+
+  const savedSnapshot = useMemo(() => {
+    if (!restaurant) return null;
+    const parts = (restaurant.address || '').split(',').map((s: string) => s.trim());
+    const tzVal = restaurant.timezone || 'Asia/Kolkata';
+    const openVal = restaurant.opening_time || '09:00:00';
+    const closeVal = restaurant.closing_time || '22:00:00';
+    const latVal = (restaurant as any).latitude;
+    const lngVal = (restaurant as any).longitude;
+
+    return {
+      name: restaurant.name || '',
+      phone: restaurant.phone || '',
+      addressStreet: parts[0] || '',
+      addressCity: parts[1] || '',
+      addressState: parts[2] || '',
+      addressZip: parts[3] || '',
+      addressCountry: parts.slice(4).join(', ') || '',
+      logoUrl: restaurant.logo_url || '',
+      primaryColor: restaurant.primary_color || '#971345',
+      secondaryColor: restaurant.secondary_color || '#ffffff',
+      menuLayout: ((restaurant as any).menu_layout || 'LIST') as 'LIST' | 'GRID',
+      kitchenMode: (((restaurant as any).kitchen_mode || 'KOT').toUpperCase() === 'KDS' ? 'KDS' : 'KOT') as 'KOT' | 'KDS',
+      menuTitle: restaurant.menu_title || "Today's Specials",
+      menuDescription: restaurant.menu_description || "Hand-curated coastal delicacies prepared with traditional recipes.",
+      timezone: tzVal,
+      openingTime: openVal,
+      closingTime: closeVal,
+      rolloverTime: restaurant.rollover_time || '00:00:00',
+      isServiceOnline: checkOperatingHours(openVal, closeVal, tzVal),
+      city: (restaurant as any).city || '',
+      state: (restaurant as any).state || '',
+      country: (restaurant as any).country || '',
+      latitude: latVal != null ? String(latVal) : '',
+      longitude: lngVal != null ? String(lngVal) : '',
+    };
+  }, [restaurant]);
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!savedSnapshot) return false;
+    return (
+      name !== savedSnapshot.name ||
+      phone !== savedSnapshot.phone ||
+      addressStreet !== savedSnapshot.addressStreet ||
+      addressCity !== savedSnapshot.addressCity ||
+      addressState !== savedSnapshot.addressState ||
+      addressZip !== savedSnapshot.addressZip ||
+      addressCountry !== savedSnapshot.addressCountry ||
+      logoUrl !== savedSnapshot.logoUrl ||
+      primaryColor !== savedSnapshot.primaryColor ||
+      secondaryColor !== savedSnapshot.secondaryColor ||
+      menuLayout !== savedSnapshot.menuLayout ||
+      kitchenMode !== savedSnapshot.kitchenMode ||
+      menuTitle !== savedSnapshot.menuTitle ||
+      menuDescription !== savedSnapshot.menuDescription ||
+      timezone !== savedSnapshot.timezone ||
+      openingTime !== savedSnapshot.openingTime ||
+      closingTime !== savedSnapshot.closingTime ||
+      rolloverTime !== savedSnapshot.rolloverTime ||
+      city !== savedSnapshot.city ||
+      state !== savedSnapshot.state ||
+      country !== savedSnapshot.country ||
+      latitude !== savedSnapshot.latitude ||
+      longitude !== savedSnapshot.longitude
+    );
+  }, [
+    savedSnapshot,
+    name, phone, addressStreet, addressCity, addressState, addressZip, addressCountry,
+    logoUrl, primaryColor, secondaryColor, menuLayout, kitchenMode, menuTitle, menuDescription,
+    timezone, openingTime, closingTime, rolloverTime,
+    city, state, country, latitude, longitude,
+  ]);
+
+  const handleDiscardChanges = () => {
+    if (!savedSnapshot) return;
+    setName(savedSnapshot.name);
+    setPhone(savedSnapshot.phone);
+    setAddressStreet(savedSnapshot.addressStreet);
+    setAddressCity(savedSnapshot.addressCity);
+    setAddressState(savedSnapshot.addressState);
+    setAddressZip(savedSnapshot.addressZip);
+    setAddressCountry(savedSnapshot.addressCountry);
+    setLogoUrl(savedSnapshot.logoUrl);
+    setPrimaryColor(savedSnapshot.primaryColor);
+    setSecondaryColor(savedSnapshot.secondaryColor);
+    setMenuLayout(savedSnapshot.menuLayout);
+    setKitchenMode(savedSnapshot.kitchenMode);
+    setMenuTitle(savedSnapshot.menuTitle);
+    setMenuDescription(savedSnapshot.menuDescription);
+    setTimezone(savedSnapshot.timezone);
+    setOpeningTime(savedSnapshot.openingTime);
+    setClosingTime(savedSnapshot.closingTime);
+    setRolloverTime(savedSnapshot.rolloverTime);
+    setIsServiceOnline(savedSnapshot.isServiceOnline);
+    setCity(savedSnapshot.city);
+    setState(savedSnapshot.state);
+    setCountry(savedSnapshot.country);
+    setLatitude(savedSnapshot.latitude);
+    setLongitude(savedSnapshot.longitude);
+    toast.success('Changes discarded');
+  };
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    const handleLinkClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest('a[href]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      if (anchor.target === '_blank' || anchor.hasAttribute('download')) return;
+
+      const href = anchor.getAttribute('href');
+      if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:')) return;
+
+      const nextUrl = new URL(anchor.href, window.location.origin);
+      if (nextUrl.origin !== window.location.origin) return;
+      if (nextUrl.pathname === window.location.pathname && nextUrl.search === window.location.search) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      setPendingNavigationUrl(nextUrl.pathname + nextUrl.search + nextUrl.hash);
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    document.addEventListener('click', handleLinkClick, true);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      document.removeEventListener('click', handleLinkClick, true);
+    };
+  }, [hasUnsavedChanges]);
 
   const handleOpeningTimeChange = (newOpen: string) => {
     setOpeningTime(newOpen);
@@ -408,11 +551,11 @@ export default function AdminSettings() {
     }
   };
 
-  const handleSaveProfile = async (e?: React.FormEvent) => {
+  const handleSaveProfile = async (e?: React.FormEvent): Promise<boolean> => {
     if (e && typeof e.preventDefault === 'function') e.preventDefault();
     if (!name.trim()) {
       toast.error('Name is required');
-      return;
+      return false;
     }
     setSaving(true);
     try {
@@ -450,11 +593,14 @@ export default function AdminSettings() {
         toast.success('Settings updated successfully!');
         invalidateRestaurantCache();
         if (refresh) await refresh();
+        return true;
       } else {
         toast.error(data.error || 'Failed to update settings');
+        return false;
       }
     } catch {
       toast.error('Connection error while updating settings');
+      return false;
     } finally {
       setSaving(false);
     }
@@ -1393,6 +1539,281 @@ export default function AdminSettings() {
           </div>
         </div>
       </div>
+
+      {/* Floating On-Screen Alert Banner for Unsaved Changes */}
+      {portalMounted && hasUnsavedChanges && !pendingNavigationUrl && createPortal(
+        <div
+          role="alert"
+          style={{
+            position: 'fixed',
+            bottom: '16px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 9990,
+            width: 'calc(100% - 24px)',
+            maxWidth: '640px',
+            backgroundColor: '#FFFFFF',
+            color: '#0F172A',
+            borderRadius: '12px',
+            padding: '12px 16px',
+            boxShadow: '0 10px 30px rgba(15, 23, 42, 0.14)',
+            border: '1px solid #E2E8F0',
+            borderLeft: `4px solid ${primaryColor || 'var(--primary, #971345)'}`,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+            flexWrap: 'wrap',
+            boxSizing: 'border-box',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 220px' }}>
+            <div
+              style={{
+                width: '34px',
+                height: '34px',
+                borderRadius: '8px',
+                backgroundColor: `${primaryColor || '#971345'}14`,
+                color: primaryColor || 'var(--primary, #971345)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <AlertTriangle size={17} />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F172A' }}>
+                You have unsaved changes
+              </div>
+              <div style={{ fontSize: '11.5px', color: '#64748B' }}>
+                Apply your changes or discard them before leaving.
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0, marginLeft: 'auto' }}>
+            <button
+              type="button"
+              onClick={handleDiscardChanges}
+              disabled={saving}
+              style={{
+                height: '34px',
+                padding: '0 12px',
+                borderRadius: '8px',
+                border: '1px solid #CBD5E1',
+                backgroundColor: '#F8FAFC',
+                color: '#475569',
+                fontSize: '12.5px',
+                fontWeight: 600,
+                cursor: saving ? 'not-allowed' : 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              <RotateCcw size={13} />
+              Discard
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSaveProfile()}
+              disabled={saving}
+              style={{
+                height: '34px',
+                padding: '0 14px',
+                borderRadius: '8px',
+                border: 'none',
+                backgroundColor: primaryColor || 'var(--primary, #971345)',
+                color: '#FFFFFF',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                cursor: saving ? 'not-allowed' : 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+              {saving ? 'Applying...' : 'Apply Changes'}
+            </button>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Navigation Guard Modal when leaving Settings with unsaved changes */}
+      {portalMounted && pendingNavigationUrl && createPortal(
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9999,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            overflowY: 'auto',
+            boxSizing: 'border-box',
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            style={{
+              width: '100%',
+              maxWidth: '420px',
+              maxHeight: 'calc(100dvh - 32px)',
+              overflowY: 'auto',
+              margin: 'auto',
+              boxSizing: 'border-box',
+              backgroundColor: '#FFFFFF',
+              borderRadius: '14px',
+              padding: '20px',
+              boxShadow: '0 20px 45px rgba(15, 23, 42, 0.25)',
+              border: '1px solid #E2E8F0',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', marginBottom: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                <div
+                  style={{
+                    width: '38px',
+                    height: '38px',
+                    borderRadius: '10px',
+                    backgroundColor: `${primaryColor || '#971345'}14`,
+                    color: primaryColor || 'var(--primary, #971345)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <AlertTriangle size={20} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>
+                    Unsaved Changes
+                  </h3>
+                  <p style={{ margin: '2px 0 0 0', fontSize: '12.5px', color: '#64748B' }}>
+                    You have modified settings that haven&apos;t been saved yet.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingNavigationUrl(null)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#94A3B8',
+                  cursor: 'pointer',
+                  padding: '4px',
+                }}
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <p style={{ margin: '0 0 18px 0', fontSize: '13.5px', color: '#334155', lineHeight: 1.5 }}>
+              Do you want to apply your changes or discard them before leaving?
+            </p>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => setPendingNavigationUrl(null)}
+                disabled={saving}
+                style={{
+                  flex: '1 1 80px',
+                  height: '38px',
+                  padding: '0 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #CBD5E1',
+                  backgroundColor: '#FFFFFF',
+                  color: '#475569',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: saving ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                Stay
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingNavigationUrl;
+                  handleDiscardChanges();
+                  setPendingNavigationUrl(null);
+                  if (target) router.push(target);
+                }}
+                disabled={saving}
+                style={{
+                  flex: '1 1 90px',
+                  height: '38px',
+                  padding: '0 14px',
+                  borderRadius: '8px',
+                  border: '1px solid #FECACA',
+                  backgroundColor: '#FEF2F2',
+                  color: '#DC2626',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  cursor: saving ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = pendingNavigationUrl;
+                  const ok = await handleSaveProfile();
+                  if (ok) {
+                    setPendingNavigationUrl(null);
+                    if (target) router.push(target);
+                  }
+                }}
+                disabled={saving}
+                style={{
+                  flex: '2 1 150px',
+                  height: '38px',
+                  padding: '0 14px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: primaryColor || 'var(--primary, #971345)',
+                  color: '#FFFFFF',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  cursor: saving ? 'not-allowed' : 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                {saving ? 'Applying...' : 'Apply Changes'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </AdminContentWrapper>
   );
 }
