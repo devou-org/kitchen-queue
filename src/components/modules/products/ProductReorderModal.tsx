@@ -40,12 +40,10 @@ export function ProductReorderModal({
 
   useEffect(() => {
     if (isOpen) {
-      const STATUS_ORDER: Record<string, number> = { AVAILABLE: 1, LOW_STOCK: 2, OUT_OF_STOCK: 3 };
+      // Keep permanent sort_order in the reorder modal regardless of current stock status
       const sorted = [...products]
         .filter((p) => p.is_active !== false)
         .sort((a, b) => {
-          const statusDiff = (STATUS_ORDER[a.status] ?? 4) - (STATUS_ORDER[b.status] ?? 4);
-          if (statusDiff !== 0) return statusDiff;
           const aOrder = a.sort_order ?? 0;
           const bOrder = b.sort_order ?? 0;
           if (aOrder > 0 && bOrder > 0 && aOrder !== bOrder) return aOrder - bOrder;

@@ -194,22 +194,23 @@ export async function getSalesTrend(
 }
 
 export async function getHourlySales(restaurantId: string, params: DateFilter = {}) {
-  const { currentBusinessDate } = await getRestaurantContext(restaurantId);
+  const { rest, currentBusinessDate } = await getRestaurantContext(restaurantId);
   const dateFrom = params.date_from || currentBusinessDate;
   const dateTo = params.date_to || currentBusinessDate;
+  const tz = (rest?.timezone || '').trim() || 'Asia/Kolkata';
 
   const res = await pool.query(
     `SELECT 
-       EXTRACT(HOUR FROM created_at)::int as hour,
+       EXTRACT(HOUR FROM (created_at AT TIME ZONE $4))::int as hour,
        COUNT(*)::int as order_count,
        COALESCE(SUM(total_price) FILTER (WHERE is_paid = true AND status != 'CANCELLED'), 0)::numeric as revenue
      FROM orders
      WHERE restaurant_id = $1
        AND business_date >= $2::date
        AND business_date <= $3::date
-     GROUP BY EXTRACT(HOUR FROM created_at)
+     GROUP BY EXTRACT(HOUR FROM (created_at AT TIME ZONE $4))
      ORDER BY hour ASC`,
-    [restaurantId, dateFrom, dateTo]
+    [restaurantId, dateFrom, dateTo, tz]
   );
 
   return {

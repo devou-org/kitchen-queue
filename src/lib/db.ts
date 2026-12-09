@@ -971,12 +971,6 @@ export async function getProducts(restaurantId: string, activeOnly = true) {
     SELECT * FROM products 
     WHERE restaurant_id = ${restaurantId} AND is_active = ${activeOnly}
     ORDER BY
-      CASE status
-        WHEN 'AVAILABLE' THEN 1
-        WHEN 'LOW_STOCK' THEN 2
-        WHEN 'OUT_OF_STOCK' THEN 3
-        ELSE 4
-      END ASC,
       CASE WHEN COALESCE(sort_order, 0) > 0 THEN 0 ELSE 1 END ASC,
       COALESCE(sort_order, 0) ASC,
       created_at DESC

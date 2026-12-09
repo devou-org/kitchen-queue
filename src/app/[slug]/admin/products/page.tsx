@@ -10,7 +10,7 @@ import { AdminContentWrapper } from '@/components/AdminContentWrapper';
 import { AdminPageHeader } from '@/components/AdminPageHeader';
 import { useParams } from 'next/navigation';
 import { useRestaurant } from '@/hooks/useRestaurant';
-import { UploadCloud, X, Loader2, Plus, Sparkles, Trash2, Store, ChefHat, Boxes, Layers, ArrowUpDown, Search, Utensils, MoreVertical } from 'lucide-react';
+import { UploadCloud, X, Loader2, Plus, Sparkles, Trash2, Store, ChefHat, Boxes, Layers, ArrowUpDown, ArrowUp, Search, Utensils, MoreVertical } from 'lucide-react';
 import AdminProductForm from '@/components/AdminProductForm';
 import { CounterDrawer } from '@/components/CounterDrawer';
 import { DietaryFilter, DietaryPreferenceFilter } from '@/components/ui/DietaryFilter';
@@ -91,6 +91,7 @@ export default function AdminProducts() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [dietaryFilter, setDietaryFilter] = useState<DietaryPreferenceFilter>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | ProductStatus>('ALL');
 
   // Delete Confirmation Modal state
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -360,12 +361,22 @@ export default function AdminProducts() {
 
   const primaryColor = restaurant?.primary_color || '#800020';
 
+  const cycleStatusFilter = () => {
+    setStatusFilter((prev) => {
+      if (prev === 'ALL') return 'AVAILABLE';
+      if (prev === 'AVAILABLE') return 'LOW_STOCK';
+      if (prev === 'LOW_STOCK') return 'OUT_OF_STOCK';
+      return 'ALL';
+    });
+  };
+
   const filtered = products.filter(p => {
     const matchSearch = p.name.toLowerCase().includes(search.toLowerCase()) ||
       p.category.toLowerCase().includes(search.toLowerCase());
     const pref = p.dietary_preference || 'NON_VEG';
     const matchDietary = dietaryFilter === 'ALL' || (dietaryFilter === 'VEG' ? pref === 'VEG' : pref === 'NON_VEG');
-    return matchSearch && matchDietary;
+    const matchStatus = statusFilter === 'ALL' || p.status === statusFilter;
+    return matchSearch && matchDietary && matchStatus;
   });
 
   return (
@@ -867,7 +878,66 @@ export default function AdminProducts() {
                   {showCounters && <th>Counter</th>}
                   <th>Price</th>
                   {showOnlineOrdering && <th>Stock / Buffer</th>}
-                  <th>Status</th>
+                  <th>
+                    <button
+                      type="button"
+                      onClick={cycleStatusFilter}
+                      title={
+                        statusFilter === 'ALL'
+                          ? 'Click to filter: Available only'
+                          : statusFilter === 'AVAILABLE'
+                            ? 'Showing Available • Click for Low Stock'
+                            : statusFilter === 'LOW_STOCK'
+                              ? 'Showing Low Stock • Click for Out of Stock'
+                              : 'Showing Out of Stock • Click for All'
+                      }
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        background: 'transparent',
+                        border: 'none',
+                        padding: 0,
+                        fontSize: 'inherit',
+                        fontWeight: 'inherit',
+                        letterSpacing: 'inherit',
+                        textTransform: 'uppercase',
+                        color: 'inherit',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <span>Status</span>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          width: '20px',
+                          height: '20px',
+                          borderRadius: '5px',
+                          background:
+                            statusFilter === 'AVAILABLE'
+                              ? '#DCFCE7'
+                              : statusFilter === 'LOW_STOCK'
+                                ? '#FEF3C7'
+                                : statusFilter === 'OUT_OF_STOCK'
+                                  ? '#FEE2E2'
+                                  : '#F1F5F9',
+                          color:
+                            statusFilter === 'AVAILABLE'
+                              ? '#15803D'
+                              : statusFilter === 'LOW_STOCK'
+                                ? '#D97706'
+                                : statusFilter === 'OUT_OF_STOCK'
+                                  ? '#DC2626'
+                                  : '#64748B',
+                          transition: 'all 0.15s ease',
+                        }}
+                      >
+                        {statusFilter === 'ALL' ? <ArrowUpDown size={12} /> : <ArrowUp size={12} />}
+                      </span>
+                    </button>
+                  </th>
                   <th style={{ textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>

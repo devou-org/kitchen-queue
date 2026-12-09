@@ -342,63 +342,69 @@ function resolveSimpleReadOnlyToolCall(
     return [];
   }
 
-  const now = new Date();
-  const fmt = (d: Date) => d.toISOString().split('T')[0];
-  const today = fmt(now);
-  const yesterdayDate = new Date(now);
-  yesterdayDate.setDate(now.getDate() - 1);
+  // Compute business calendar dates in Asia/Kolkata (or local) instead of UTC toISOString()
+  const istNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+  const fmt = (d: Date) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+  const today = fmt(istNow);
+  const yesterdayDate = new Date(istNow);
+  yesterdayDate.setDate(istNow.getDate() - 1);
   const yesterday = fmt(yesterdayDate);
-  const weekStartDate = new Date(now);
-  weekStartDate.setDate(now.getDate() - 6);
+  const weekStartDate = new Date(istNow);
+  weekStartDate.setDate(istNow.getDate() - 6);
   const weekStart = fmt(weekStartDate);
-  const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+  const monthStart = `${istNow.getFullYear()}-${String(istNow.getMonth() + 1).padStart(2, '0')}-01`;
 
-  let startDate = weekStart;
-  let endDate = today;
+  let date_from = weekStart;
+  let date_to = today;
   if (/\byesterday\b/i.test(q) && !/\btoday\b/i.test(q)) {
-    startDate = yesterday;
-    endDate = yesterday;
+    date_from = yesterday;
+    date_to = yesterday;
   } else if (/\btoday\b/i.test(q) && !/\byesterday\b/i.test(q)) {
-    startDate = today;
-    endDate = today;
-  } else if (/\bthis month\b/i.test(q)) {
-    startDate = monthStart;
-    endDate = today;
-  } else if (/\blast week\b/i.test(q)) {
-    const lwEnd = new Date(now);
-    lwEnd.setDate(now.getDate() - 7);
-    const lwStart = new Date(now);
-    lwStart.setDate(now.getDate() - 13);
-    startDate = fmt(lwStart);
-    endDate = fmt(lwEnd);
+    date_from = today;
+    date_to = today;
+  } else if (/\bthis\s+(?:month|moth)\b/i.test(q)) {
+    date_from = monthStart;
+    date_to = today;
+  } else if (/\blast\s+week\b/i.test(q)) {
+    const lwEnd = new Date(istNow);
+    lwEnd.setDate(istNow.getDate() - 7);
+    const lwStart = new Date(istNow);
+    lwStart.setDate(istNow.getDate() - 13);
+    date_from = fmt(lwStart);
+    date_to = fmt(lwEnd);
   }
 
   const limitMatch = q.match(/\b(?:top|bottom|first|last)\s+(\d{1,2})\b/i);
   const limit = limitMatch ? Math.min(20, Math.max(1, Number(limitMatch[1]))) : 5;
 
-  if (/\b(top|best\s*selling|most\s*sold|popular)\b.*\b(items?|products?|dishes?|sellers?)\b/i.test(q) && allowedToolNames.has('getTopProducts')) {
-    return [{ name: 'getTopProducts', args: { startDate, endDate, limit } }];
+  if (/\b(top|best\s*selling|highest\s*selling|most\s*sold|popular)\b.*\b(items?|products?|dishes?|sellers?)\b/i.test(q) && allowedToolNames.has('getTopProducts')) {
+    return [{ name: 'getTopProducts', args: { date_from, date_to, limit } }];
   }
   if (/\b(bottom|worst|least|slowest)\b.*\b(items?|products?|dishes?|movers?|moving)\b/i.test(q) && allowedToolNames.has('getBottomProducts')) {
-    return [{ name: 'getBottomProducts', args: { startDate, endDate, limit } }];
+    return [{ name: 'getBottomProducts', args: { date_from, date_to, limit } }];
   }
   if (/\b(low\s*(?:in\s*)?stock|out\s*of\s*stock)\b/i.test(q) && allowedToolNames.has('listLowStockIngredients')) {
     return [{ name: 'listLowStockIngredients', args: {} }];
   }
   if (/\b(cancellation|cancelled)\b/i.test(q) && allowedToolNames.has('getCancellationRate')) {
-    return [{ name: 'getCancellationRate', args: { startDate, endDate } }];
+    return [{ name: 'getCancellationRate', args: { date_from, date_to } }];
   }
   if (/\b(peak|rush\s*hours?|time\s*of\s*day|hourly\s*sales)\b/i.test(q) && allowedToolNames.has('getHourlySales')) {
-    return [{ name: 'getHourlySales', args: { startDate, endDate } }];
+    return [{ name: 'getHourlySales', args: { date_from, date_to } }];
   }
   if (/\byesterday\b.*\bvs\b.*\btoday\b|\btoday\b.*\bvs\b.*\byesterday\b/i.test(q) && allowedToolNames.has('comparePeriods')) {
     return [{
       name: 'comparePeriods',
-      args: { currentStart: today, currentEnd: today, previousStart: yesterday, previousEnd: yesterday },
+      args: { period1_from: today, period1_to: today, period2_from: yesterday, period2_to: yesterday },
     }];
   }
   if (/\b(sales\s*summary|how\s*much\s*did\s*we\s*sell|total\s*sales)\b/i.test(q) && allowedToolNames.has('getSalesSummary')) {
-    return [{ name: 'getSalesSummary', args: { startDate, endDate } }];
+    return [{ name: 'getSalesSummary', args: { date_from, date_to } }];
   }
   if (/\b(table\s*occupancy|occupied\s*tables?|vacant\s*tables?|free\s*tables?)\b/i.test(q) && allowedToolNames.has('getTableOccupancy')) {
     return [{ name: 'getTableOccupancy', args: {} }];
