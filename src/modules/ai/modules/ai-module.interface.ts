@@ -19,6 +19,18 @@ export interface AIExecutionContext {
   accessProfile?: RestaurantAccessProfile;
 }
 
+export interface AIToolMetadata {
+  examples: string[];
+  notFor?: string;
+}
+
+export interface AIToolEntry {
+  name: string;
+  module: AIModuleName;
+  declaration: any;
+  metadata: AIToolMetadata;
+}
+
 export interface IAIModule {
   readonly name: AIModuleName;
   readonly description: string;
@@ -27,6 +39,11 @@ export interface IAIModule {
    * Returns Gemini Function Declaration schemas for this module
    */
   getFunctionDeclarations(): any[];
+
+  /**
+   * Optional per-tool metadata (examples & negative guidance) for embedding tool selection
+   */
+  getToolMetadata?(): Record<string, AIToolMetadata>;
 
   /**
    * Executes a tool belonging to this module

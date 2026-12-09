@@ -1,5 +1,5 @@
-import { IAIModule, AIModuleName, AIExecutionContext } from '../ai-module.interface';
-import { FINANCE_TOOLS_DECLARATIONS } from './finance.declarations';
+import { IAIModule, AIModuleName, AIExecutionContext, AIToolMetadata } from '../ai-module.interface';
+import { FINANCE_TOOLS_DECLARATIONS, FINANCE_TOOL_METADATA } from './finance.declarations';
 import { FinanceService } from '@/modules/finance/finance.service';
 import { pool } from '@/lib/db';
 import { AIConfirmationService } from '../../security/ai-confirmation.service';
@@ -12,6 +12,10 @@ export class FinanceAIModule implements IAIModule {
 
   getFunctionDeclarations(): any[] {
     return FINANCE_TOOLS_DECLARATIONS;
+  }
+
+  getToolMetadata(): Record<string, AIToolMetadata> {
+    return FINANCE_TOOL_METADATA;
   }
 
   async execute(functionName: string, args: any, context: AIExecutionContext): Promise<any> {
