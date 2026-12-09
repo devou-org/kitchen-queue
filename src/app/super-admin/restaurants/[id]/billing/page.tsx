@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
 import { Pagination } from '@/components/ui/Pagination';
+import { formatDate } from '@/lib/format';
 
 interface RestaurantBilling {
   id: string;
@@ -608,8 +609,8 @@ export default function SuperAdminRestaurantBilling() {
                           const start = new Date(s.year, s.month - 1, cycleDay);
                           const end = new Date(start);
                           end.setMonth(end.getMonth() + 1);
-                          const startStr = start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-                          const endStr = end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+                          const startStr = formatDate(start);
+                          const endStr = formatDate(end);
 
                         return (
                           <tr key={s.id} style={styles.tr}>
@@ -737,7 +738,7 @@ export default function SuperAdminRestaurantBilling() {
                     ) : (
                       paginatedTransactions.map(t => (
                         <tr key={t.id} style={styles.tr}>
-                          <td style={styles.td}>{new Date(t.created_at).toLocaleDateString('en-IN')}</td>
+                          <td style={styles.td}>{formatDate(t.created_at)}</td>
                           <td style={styles.td}>
                             <span style={{
                               display: 'inline-block',

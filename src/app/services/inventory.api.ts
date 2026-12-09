@@ -157,6 +157,18 @@ class InventoryService {
     }
   }
 
+  async deletePurchase(id: string): Promise<ApiResponse<any>> {
+    try {
+      const res = await fetch(`/api/inventory/purchases/${id}`, {
+        method: 'DELETE',
+        headers: this.getAuthHeaders(),
+      });
+      return await res.json();
+    } catch {
+      return { success: false, error: 'Failed to delete purchase order' };
+    }
+  }
+
   // Suppliers
   async getSuppliers(): Promise<ApiResponse<Supplier[]>> {
     try {
@@ -297,6 +309,19 @@ class InventoryService {
       return await res.json();
     } catch {
       return { success: false, error: 'Failed to create category' };
+    }
+  }
+
+  async updateCategory(id: string, name: string, description?: string): Promise<ApiResponse<InventoryCategory>> {
+    try {
+      const res = await fetch('/api/inventory/categories', {
+        method: 'PATCH',
+        headers: this.getAuthHeaders(),
+        body: JSON.stringify({ id, name, description }),
+      });
+      return await res.json();
+    } catch {
+      return { success: false, error: 'Failed to update category' };
     }
   }
 

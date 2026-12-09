@@ -234,22 +234,34 @@ export async function ensureDefaultCategoriesAndUnits(restaurantId: string) {
   ];
 
   try {
-    for (const u of defaultUnits) {
-      await pool.query(
-        `INSERT INTO inventory_units (restaurant_id, name, short_code)
-         VALUES ($1, $2, $3)
-         ON CONFLICT (restaurant_id, short_code) DO NOTHING`,
-        [restaurantId, u.name, u.short_code]
-      );
+    const existingUnits = await pool.query(
+      `SELECT 1 FROM inventory_units WHERE restaurant_id = $1 LIMIT 1`,
+      [restaurantId]
+    );
+    if (existingUnits.rowCount === 0) {
+      for (const u of defaultUnits) {
+        await pool.query(
+          `INSERT INTO inventory_units (restaurant_id, name, short_code)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (restaurant_id, short_code) DO NOTHING`,
+          [restaurantId, u.name, u.short_code]
+        );
+      }
     }
 
-    for (const c of defaultCategories) {
-      await pool.query(
-        `INSERT INTO inventory_categories (restaurant_id, name)
-         VALUES ($1, $2)
-         ON CONFLICT (restaurant_id, name) DO NOTHING`,
-        [restaurantId, c]
-      );
+    const existingCats = await pool.query(
+      `SELECT 1 FROM inventory_categories WHERE restaurant_id = $1 LIMIT 1`,
+      [restaurantId]
+    );
+    if (existingCats.rowCount === 0) {
+      for (const c of defaultCategories) {
+        await pool.query(
+          `INSERT INTO inventory_categories (restaurant_id, name)
+           VALUES ($1, $2)
+           ON CONFLICT (restaurant_id, name) DO NOTHING`,
+          [restaurantId, c]
+        );
+      }
     }
   } catch (err) {
     console.error('Error seeding default units/categories:', err);
@@ -836,6 +848,114 @@ export async function updatePurchaseOrderPaymentStatus(
       console.error('Finance purchase record update error:', err)
     );
   }).catch(() => {});
+}
+
+export async function deletePurchaseOrder(
+  restaurantId: string,
+  purchaseOrderId: string
+): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const poRes = await client.query(
+      `SELECT * FROM purchase_orders WHERE id = $1 AND restaurant_id = $2 FOR UPDATE`,
+      [purchaseOrderId, restaurantId]
+    );
+    if (poRes.rows.length === 0) {
+      throw new Error('Purchase order not found');
+    }
+    const po = poRes.rows[0];
+
+    const itemsRes = await client.query(
+      `SELECT * FROM purchase_order_items WHERE purchase_order_id = $1`,
+      [purchaseOrderId]
+    );
+
+    const movementRes = await client.query(
+      `SELECT item_id, batch_id, quantity FROM stock_movements
+       WHERE restaurant_id = $1 AND reference_type = 'PURCHASE_ORDER' AND reference_id = $2`,
+      [restaurantId, purchaseOrderId]
+    );
+    const batchByItemId = new Map<string, string>();
+    for (const m of movementRes.rows) {
+      if (m.batch_id && !batchByItemId.has(m.item_id)) {
+        batchByItemId.set(m.item_id, m.batch_id);
+      }
+    }
+
+    for (const item of itemsRes.rows) {
+      const qty = Number(item.quantity);
+      const unitPrice = Number(item.unit_price || 0);
+
+      const invRes = await client.query(
+        `SELECT id, current_stock FROM inventory_items WHERE id = $1 AND restaurant_id = $2 FOR UPDATE`,
+        [item.item_id, restaurantId]
+      );
+
+      if (invRes.rows.length > 0) {
+        const previousStock = Number(invRes.rows[0].current_stock);
+        const newStock = Math.max(0, previousStock - qty);
+
+        await client.query(
+          `UPDATE inventory_items SET current_stock = $1, updated_at = NOW() WHERE id = $2`,
+          [newStock, item.item_id]
+        );
+
+        const batchId = batchByItemId.get(item.item_id) || null;
+        if (batchId) {
+          await client.query(
+            `UPDATE inventory_batches
+             SET current_quantity = GREATEST(0, current_quantity - $1),
+                 status = CASE WHEN current_quantity - $1 <= 0 THEN 'DEPLETED' ELSE status END
+             WHERE id = $2 AND restaurant_id = $3`,
+            [qty, batchId, restaurantId]
+          );
+        }
+
+        await client.query(
+          `INSERT INTO stock_movements (
+            restaurant_id, item_id, batch_id, movement_type, quantity,
+            balance_after, unit_cost, total_cost, reference_type,
+            reference_id, reason
+          ) VALUES ($1, $2, $3, 'ADJUSTMENT', $4, $5, $6, $7, 'PURCHASE_ORDER_DELETE', $8, $9)`,
+          [
+            restaurantId,
+            item.item_id,
+            batchId,
+            -qty,
+            newStock,
+            unitPrice,
+            -(qty * unitPrice),
+            purchaseOrderId,
+            `Reversed deleted PO ${po.po_number}`,
+          ]
+        );
+      }
+    }
+
+    if (po.supplier_id && po.payment_status === 'UNPAID') {
+      await client.query(
+        `UPDATE suppliers
+         SET outstanding_balance = GREATEST(0, outstanding_balance - $1),
+             updated_at = NOW()
+         WHERE id = $2 AND restaurant_id = $3`,
+        [Number(po.total_amount || 0), po.supplier_id, restaurantId]
+      );
+    }
+
+    await client.query(
+      `DELETE FROM purchase_orders WHERE id = $1 AND restaurant_id = $2`,
+      [purchaseOrderId, restaurantId]
+    );
+
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export async function getPurchaseOrders(restaurantId: string): Promise<PurchaseOrder[]> {

@@ -2,6 +2,7 @@ import React from 'react';
 import { TrendingUp } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Pagination } from '@/components/ui/Pagination';
+import { formatDate } from '@/lib/format';
 
 interface Transaction {
   id: string;
@@ -129,7 +130,7 @@ export default function RecentBillingOperations({
             ) : (
               transactions.map(t => (
                 <tr key={t.id} style={styles.tr}>
-                  <td style={{ ...styles.td, paddingLeft: '20px' }}>{new Date(t.created_at).toLocaleDateString('en-IN')}</td>
+                  <td style={{ ...styles.td, paddingLeft: '20px' }}>{formatDate(t.created_at)}</td>
                   <td style={styles.td}>
                     <span style={{
                       display: 'inline-block',

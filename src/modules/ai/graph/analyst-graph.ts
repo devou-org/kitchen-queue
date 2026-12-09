@@ -1,7 +1,9 @@
 import { Annotation, END, START, StateGraph, LangGraphRunnableConfig } from '@langchain/langgraph';
 import type { GeminiContent } from '../ai.service';
+import type { AIToolEntry } from '../modules/ai-module.interface';
 import type { AIModuleRegistry } from '../registry/ai-module.registry';
 import type { RestaurantAccessProfile } from '../security/ai-access-control.service';
+import { AIToolSelectorService, SEARCH_TOOLS_DECLARATION } from '../services/ai-tool-selector.service';
 import { classifyAIError } from '../errors/ai-error-handler';
 import type { AIStreamEvent } from '../ai-analyst.service';
 import { postgresCheckpointer } from './postgres-checkpointer';
@@ -126,6 +128,10 @@ export const AnalystGraphAnnotation = Annotation.Root({
     reducer: (_, next) => next,
     default: () => [],
   }),
+  stickyTools: Annotation<string[]>({
+    reducer: (prev, next) => Array.from(new Set([...(prev || []), ...(next || [])])),
+    default: () => [],
+  }),
   pendingConfirmations: Annotation<any[]>({
     reducer: (_, next) => next,
     default: () => [],
@@ -160,13 +166,34 @@ export interface AnalystGraphContext {
   sessionId: string;
   accessProfile: RestaurantAccessProfile;
   generateUrl: string;
+  apiKey?: string;
   maxOutputTokens: number;
   dynamicTools: any[];
+  authorizedToolEntries: AIToolEntry[];
   dynamicSystemInstruction: string;
   systemInstructionBase: string;
   maxIterations?: number;
   registry: AIModuleRegistry;
   signal?: AbortSignal;
+}
+
+function buildToolSelectionQuery(contents: GeminiContent[], stickyTools: string[]): string {
+  const userTextTurns: string[] = [];
+  for (const msg of contents) {
+    if (msg.role !== 'user') continue;
+    const text = (msg.parts || [])
+      .map((p: any) => (typeof p.text === 'string' ? p.text : ''))
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    if (text) userTextTurns.push(text);
+  }
+  const lastMsg = userTextTurns[userTextTurns.length - 1] || '';
+  const prevMsg = userTextTurns.length > 1 ? userTextTurns[userTextTurns.length - 2] : '';
+  const parts = [lastMsg];
+  if (prevMsg) parts.push(`Previous question: ${prevMsg}`);
+  if (stickyTools.length > 0) parts.push(`Recent tools: ${stickyTools.join(', ')}`);
+  return parts.filter(Boolean).join(' | ');
 }
 
 function toStreamUrl(generateUrl: string): string {
@@ -205,6 +232,7 @@ async function fetchGeminiStreamWithRetry(
   const streamUrl = toStreamUrl(generateUrl);
   let response: Response | null = null;
   let lastError: any = null;
+  let requestBody = body;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     if (signal?.aborted) {
@@ -215,11 +243,21 @@ async function fetchGeminiStreamWithRetry(
       response = await fetch(streamUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: JSON.stringify(requestBody),
         signal,
       });
 
       if (response.ok) break;
+
+      if (
+        response.status === 400 &&
+        requestBody?.generationConfig?.thinkingConfig &&
+        attempt < maxRetries
+      ) {
+        const { thinkingConfig: _removed, ...restGen } = requestBody.generationConfig;
+        requestBody = { ...requestBody, generationConfig: restGen };
+        continue;
+      }
 
       if ((response.status === 503 || response.status === 429) && attempt < maxRetries) {
         const delayMs = getRetryDelayMs(response.headers.get('retry-after'), attempt);
@@ -256,6 +294,8 @@ async function fetchGeminiStreamWithRetry(
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
+  const t0 = Date.now();
+  let ttft = 0;
   let buffer = '';
   let fullText = '';
   const functionCallParts: any[] = [];
@@ -290,6 +330,8 @@ async function fetchGeminiStreamWithRetry(
 
         const parts = chunkJson.candidates?.[0]?.content?.parts || [];
         for (const p of parts) {
+          if (p.thought) continue;
+          if (!ttft) ttft = Date.now() - t0;
           rawParts.push(p);
           if (p.functionCall) {
             functionCallParts.push(p);
@@ -303,6 +345,10 @@ async function fetchGeminiStreamWithRetry(
       }
     }
   }
+
+  console.log(
+    `[gemini] ttft=${ttft}ms total=${Date.now() - t0}ms prompt=${promptTokenCount} out=${candidatesTokenCount}`
+  );
 
   return {
     text: fullText,
@@ -330,33 +376,123 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
   ): Promise<Partial<AnalystGraphState>> => {
     const nextIteration = state.iterations + 1;
     let didStreamTokens = state.streamedTokens;
+    const planStepId = `plan-${nextIteration}`;
+    if (nextIteration === 1) {
+      emitCustom(config, { type: 'step', id: planStepId, label: 'Analyzing your question', status: 'running' });
+    }
 
-    const result = await fetchGeminiStreamWithRetry(
-      ctx.generateUrl,
-      {
-        contents: state.contents,
-        systemInstruction: { parts: [{ text: ctx.dynamicSystemInstruction }] },
-        tools: ctx.dynamicTools,
-        generationConfig: { maxOutputTokens: ctx.maxOutputTokens, temperature: 0.2 },
-      },
-      (tokenText) => {
-        if (!didStreamTokens) {
-          emitCustom(config, { type: 'step', id: 'report', label: 'Preparing your answer', status: 'running' });
-          didStreamTokens = true;
+    let currentSticky = [...(state.stickyTools || [])];
+    let currentContents = [...state.contents];
+    let totalInputTokens = state.totalInputTokens;
+    let totalOutputTokens = state.totalOutputTokens;
+
+    const buildToolsPayload = async (queryText: string) => {
+      if (!ctx.authorizedToolEntries || ctx.authorizedToolEntries.length === 0) {
+        return [] as any[];
+      }
+      const selection = await AIToolSelectorService.selectTools(
+        queryText,
+        ctx.authorizedToolEntries,
+        {
+          k: 12,
+          stickyTools: currentSticky,
+          apiKey: ctx.apiKey,
+          signal: ctx.signal,
         }
-        emitCustom(config, { type: 'token', text: tokenText });
-      },
-      ctx.signal
-    );
+      );
+      const decls = selection.tools.map((t) => t.declaration);
+      if (decls.length > 0 && ctx.authorizedToolEntries.length > decls.length) {
+        decls.push(SEARCH_TOOLS_DECLARATION);
+      }
+      return decls.length > 0 ? [{ functionDeclarations: decls }] : [];
+    };
 
-    const totalInputTokens = state.totalInputTokens + result.promptTokenCount;
-    const totalOutputTokens = state.totalOutputTokens + result.candidatesTokenCount;
+    const selectionQuery = buildToolSelectionQuery(currentContents, currentSticky);
+    let selectedToolsPayload = await buildToolsPayload(selectionQuery);
 
-    if (result.functionCallParts.length > 0) {
+    const callAgent = async (contentsToSend: GeminiContent[], toolsToSend: any[]) => {
+      const reqBody: any = {
+        contents: contentsToSend,
+        systemInstruction: { parts: [{ text: ctx.dynamicSystemInstruction }] },
+        generationConfig: {
+          maxOutputTokens: ctx.maxOutputTokens,
+          temperature: 0.2,
+          thinkingConfig: { thinkingBudget: 0 },
+        },
+      };
+      if (toolsToSend.length > 0) {
+        reqBody.tools = toolsToSend;
+      }
+
+      return fetchGeminiStreamWithRetry(
+        ctx.generateUrl,
+        reqBody,
+        (tokenText) => {
+          if (nextIteration === 1) {
+            emitCustom(config, { type: 'step', id: planStepId, label: 'Analyzed your question', status: 'completed' });
+          }
+          if (!didStreamTokens) {
+            emitCustom(config, { type: 'step', id: 'report', label: 'Preparing your answer', status: 'running' });
+            didStreamTokens = true;
+          }
+          emitCustom(config, { type: 'token', text: tokenText });
+        },
+        ctx.signal
+      );
+    };
+
+    let result = await callAgent(currentContents, selectedToolsPayload);
+    totalInputTokens += result.promptTokenCount;
+    totalOutputTokens += result.candidatesTokenCount;
+
+    // Optional search_tools fallback if the model found no suitable tool in the shortlist
+    const searchCallPart = result.functionCallParts.find((p: any) => p.functionCall?.name === 'search_tools');
+    if (searchCallPart && ctx.authorizedToolEntries.length > 0) {
+      const searchQuery = String(searchCallPart.functionCall?.args?.query || selectionQuery);
+      const discovered = await AIToolSelectorService.selectTools(
+        searchQuery,
+        ctx.authorizedToolEntries,
+        { k: 8, stickyTools: currentSticky, apiKey: ctx.apiKey, signal: ctx.signal }
+      );
+      currentSticky = Array.from(new Set([...currentSticky, ...discovered.selectedNames]));
+      currentContents = [
+        ...currentContents,
+        { role: 'model', parts: [searchCallPart] },
+        {
+          role: 'user',
+          parts: [
+            {
+              functionResponse: {
+                name: 'search_tools',
+                response: {
+                  matched_tools: discovered.tools.map((t) => ({
+                    name: t.name,
+                    module: t.module,
+                    description: t.declaration?.description || '',
+                  })),
+                },
+              },
+            },
+          ],
+        },
+      ];
+      selectedToolsPayload = await buildToolsPayload(`${selectionQuery} | ${searchQuery}`);
+      result = await callAgent(currentContents, selectedToolsPayload);
+      totalInputTokens += result.promptTokenCount;
+      totalOutputTokens += result.candidatesTokenCount;
+    }
+
+    if (nextIteration === 1) {
+      emitCustom(config, { type: 'step', id: planStepId, label: 'Analyzed your question', status: 'completed' });
+    }
+
+    const nonSearchCalls = result.functionCallParts.filter((p: any) => p.functionCall?.name !== 'search_tools');
+
+    if (nonSearchCalls.length > 0) {
       const seenSet = new Set(state.seenToolSignatures);
       const freshCalls: PendingToolCall[] = [];
 
-      for (const part of result.functionCallParts) {
+      for (const part of nonSearchCalls) {
         const name = part.functionCall.name;
         const args = part.functionCall.args || {};
         const sig = `${name}::${JSON.stringify(args)}`;
@@ -369,19 +505,22 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
         return {
           iterations: nextIteration,
           pendingToolCalls: [],
+          stickyTools: currentSticky,
           streamedTokens: didStreamTokens,
           totalInputTokens,
           totalOutputTokens,
         };
       }
 
+      const updatedSticky = Array.from(new Set([...currentSticky, ...freshCalls.map((c) => c.name)]));
       return {
         iterations: nextIteration,
         contents: [
-          ...state.contents,
-          { role: 'model', parts: result.functionCallParts },
+          ...currentContents,
+          { role: 'model', parts: nonSearchCalls },
         ],
         pendingToolCalls: freshCalls,
+        stickyTools: updatedSticky,
         streamedTokens: didStreamTokens,
         totalInputTokens,
         totalOutputTokens,
@@ -392,6 +531,7 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
       iterations: nextIteration,
       finalAnswer: result.text,
       pendingToolCalls: [],
+      stickyTools: currentSticky,
       streamedTokens: didStreamTokens,
       totalInputTokens,
       totalOutputTokens,
@@ -505,13 +645,60 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
       })),
     };
 
+    const syntheticModelTurn: GeminiContent[] =
+      state.iterations === 0
+        ? [{
+            role: 'model',
+            parts: state.pendingToolCalls.map((c) => ({
+              functionCall: { name: c.name, args: c.args || {} },
+            })),
+          }]
+        : [];
+
     return {
-      contents: [...state.contents, functionResponseMessage],
+      contents: [...state.contents, ...syntheticModelTurn, functionResponseMessage],
       pendingToolCalls: [],
       executedToolCalls: updatedExecuted,
       seenToolSignatures: nextSignatures,
       pendingConfirmations: newConfirmations,
     };
+  };
+
+  const HEADLINES: Record<string, (r: any) => string | null> = {
+    getTopProducts: (r) => {
+      const rows = r?.top_products;
+      if (!Array.isArray(rows)) return null;
+      if (rows.length === 0) return `No product sales found for ${r.date_from} to ${r.date_to}.`;
+      const top = rows[0];
+      return `Top seller (${r.date_from} to ${r.date_to}): **${top.product_name}** with **${Number(top.total_quantity_sold || 0)} sold** (₹${Number(top.total_revenue || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} revenue).`;
+    },
+    getBottomProducts: (r) => {
+      const rows = r?.bottom_products;
+      if (!Array.isArray(rows)) return null;
+      if (rows.length === 0) return `No product sales found for ${r.date_from} to ${r.date_to}.`;
+      const item = rows[0];
+      return `Lowest-performing item (${r.date_from} to ${r.date_to}): **${item.product_name}** with **${Number(item.total_quantity_sold || 0)} sold** (₹${Number(item.total_revenue || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })} revenue).`;
+    },
+    getSalesSummary: (r) => {
+      if (r?.paid_revenue === undefined) return null;
+      return `Paid revenue (${r.date_from} to ${r.date_to}) is **₹${Number(r.paid_revenue || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}** across **${r.paid_orders ?? 0} orders** (AOV ₹${Number(r.average_order_value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}).`;
+    },
+    listLowStockIngredients: (r) => {
+      const rows = r?.ingredients;
+      if (!Array.isArray(rows)) return null;
+      return rows.length === 0
+        ? 'All tracked ingredients are currently well stocked.'
+        : `Found **${rows.length}** low or out-of-stock ingredient(s). Details are listed below.`;
+    },
+    getInventorySummary: (r) => {
+      if (r?.total_active_products === undefined) return null;
+      return `Inventory status: **${r.available_count ?? 0}** available, **${r.low_stock_count ?? 0}** low stock, and **${r.out_of_stock_count ?? 0}** out of stock (${r.total_active_products} active items).`;
+    },
+    listOrders: (r) => {
+      const rows = r?.orders;
+      if (!Array.isArray(rows)) return null;
+      return `Found **${rows.length}** matching order(s). Details are listed below.`;
+    },
   };
 
   const synthesizeNode = async (
@@ -525,20 +712,47 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
       return { finalAnswer: msg, streamedTokens: true };
     }
 
+    const lastExecuted = state.executedToolCalls[state.executedToolCalls.length - 1];
+    const quickHeadline =
+      state.executedToolCalls.length === 1 && lastExecuted && lastExecuted.result?.success !== false
+        ? HEADLINES[lastExecuted.name]?.(lastExecuted.result)
+        : null;
+    if (quickHeadline) {
+      emitCustom(config, { type: 'step', id: 'report', label: 'Preparing your answer', status: 'running' });
+      emitCustom(config, { type: 'token', text: quickHeadline });
+      return { finalAnswer: quickHeadline, streamedTokens: true };
+    }
+
+    // Avoid sending a dangling model functionCall turn if maxIterations exited mid-loop
+    const safeContents = [...state.contents];
+    const lastContent = safeContents[safeContents.length - 1];
+    if (lastContent?.role === 'model' && lastContent.parts?.some((p: any) => p.functionCall)) {
+      safeContents.pop();
+    }
+
     let didStreamTokens = state.streamedTokens;
+    const REPORT_SYSTEM_INSTRUCTION =
+      'You are Qdine AI Assistant. Summarize verified restaurant tool results concisely in ₹ (INR) where applicable. ' +
+      'When tabular, list, or breakdown data is returned (top/bottom products, sales summary, hourly/category/table breakdown, low stock, orders), ' +
+      'write ONLY a brief 1-2 sentence key takeaway (for example: top item + count/revenue, or headline total) because the full table/chart is rendered automatically below your message. Do NOT repeat all rows as bullet points.';
+
     try {
       const synthResult = await fetchGeminiStreamWithRetry(
         ctx.generateUrl,
         {
           contents: [
-            ...state.contents,
+            ...safeContents,
             {
               role: 'user',
-              parts: [{ text: 'Provide a concise, direct summary of the tool results above to answer the user.' }],
+              parts: [{ text: 'Give a brief 1-2 sentence headline summary of the tool results above. Do not repeat full lists or tables.' }],
             },
           ],
-          systemInstruction: { parts: [{ text: ctx.systemInstructionBase }] },
-          generationConfig: { maxOutputTokens: ctx.maxOutputTokens, temperature: 0.2 },
+          systemInstruction: { parts: [{ text: REPORT_SYSTEM_INSTRUCTION }] },
+          generationConfig: {
+            maxOutputTokens: Math.min(ctx.maxOutputTokens, 512),
+            temperature: 0.2,
+            thinkingConfig: { thinkingBudget: 0 },
+          },
         },
         (tokenText) => {
           if (!didStreamTokens) {
@@ -577,6 +791,19 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
     }
   };
 
+  const shouldStartWithTools = (state: AnalystGraphState): 'tools' | 'agent' => {
+    if (state.pendingToolCalls.length > 0) {
+      return 'tools';
+    }
+    return 'agent';
+  };
+
+  const afterTools = (state: AnalystGraphState): 'synthesize' | 'agent' => {
+    if (state.pendingConfirmations.length > 0) return 'synthesize';
+    const anyFailed = state.executedToolCalls.some((c) => c.result?.success === false);
+    return anyFailed ? 'agent' : 'synthesize';
+  };
+
   const shouldContinue = (state: AnalystGraphState): 'tools' | 'synthesize' | typeof END => {
     if (state.pendingToolCalls.length > 0 && state.iterations < maxIterations) {
       return 'tools';
@@ -591,13 +818,19 @@ export function createAnalystGraph(ctx: AnalystGraphContext) {
     .addNode('agent', agentNode)
     .addNode('tools', toolsNode)
     .addNode('synthesize', synthesizeNode)
-    .addEdge(START, 'agent')
+    .addConditionalEdges(START, shouldStartWithTools, {
+      tools: 'tools',
+      agent: 'agent',
+    })
     .addConditionalEdges('agent', shouldContinue, {
       tools: 'tools',
       synthesize: 'synthesize',
       [END]: END,
     })
-    .addEdge('tools', 'agent')
+    .addConditionalEdges('tools', afterTools, {
+      synthesize: 'synthesize',
+      agent: 'agent',
+    })
     .addEdge('synthesize', END)
     .compile({ checkpointer: postgresCheckpointer });
 }

@@ -312,9 +312,10 @@ export class TablesService {
   }
 
   static async getTableUsageByHour(restaurantId: string, params: DateFilter = {}) {
-    const { currentBusinessDate } = await getRestaurantContext(restaurantId);
+    const { rest, currentBusinessDate } = await getRestaurantContext(restaurantId);
     const dateFrom = params.date_from || currentBusinessDate;
     const dateTo = params.date_to || currentBusinessDate;
+    const tz = (rest?.timezone || '').trim() || 'Asia/Kolkata';
 
     const totalRes = await pool.query(
       `SELECT COUNT(*)::int as total_tables FROM restaurant_tables WHERE restaurant_id = $1`,
@@ -330,14 +331,15 @@ export class TablesService {
 
     const res = await pool.query(
       `SELECT 
-         EXTRACT(HOUR FROM started_at)::int as hour,
+         EXTRACT(HOUR FROM (started_at AT TIME ZONE $4))::int as hour,
          COUNT(*)::int as sessions
        FROM table_sessions
        WHERE restaurant_id = $1
-         AND started_at >= $2::date AND started_at < ($3::date + INTERVAL '1 day')
-       GROUP BY EXTRACT(HOUR FROM started_at)
+         AND (started_at AT TIME ZONE $4)::date >= $2::date
+         AND (started_at AT TIME ZONE $4)::date <= $3::date
+       GROUP BY EXTRACT(HOUR FROM (started_at AT TIME ZONE $4))
        ORDER BY hour ASC`,
-      [restaurantId, dateFrom, dateTo]
+      [restaurantId, dateFrom, dateTo, tz]
     );
 
     const hourMap = new Map<number, number>();

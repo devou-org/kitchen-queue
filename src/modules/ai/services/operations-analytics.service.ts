@@ -36,9 +36,10 @@ export class OperationsAnalyticsService {
     restaurantId: string,
     params: { date_from?: string; date_to?: string; expected_prep_minutes?: number } = {}
   ) {
-    const { currentBusinessDate } = await getRestaurantContext(restaurantId);
+    const { rest, currentBusinessDate } = await getRestaurantContext(restaurantId);
     const dateFrom = params.date_from || currentBusinessDate;
     const dateTo = params.date_to || currentBusinessDate;
+    const tz = (rest?.timezone || '').trim() || 'Asia/Kolkata';
     const expectedPrepMin = Math.max(1, Number(params.expected_prep_minutes || 20));
     const expectedPrepSec = expectedPrepMin * 60;
 
@@ -143,7 +144,7 @@ export class OperationsAnalyticsService {
       ),
       pool.query(
         `SELECT
-          EXTRACT(HOUR FROM COALESCE(o.pending_at, o.created_at))::int AS hour,
+          EXTRACT(HOUR FROM (COALESCE(o.pending_at, o.created_at) AT TIME ZONE $4))::int AS hour,
           COUNT(*)::int AS order_count,
           AVG(GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(o.served_at, o.closed_at) - COALESCE(o.pending_at, o.created_at))))) AS avg_wait_s,
           AVG(GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(o.served_at, o.closed_at) - o.preparing_at)))) AS avg_prep_s
@@ -154,7 +155,7 @@ export class OperationsAnalyticsService {
         GROUP BY 1
         ORDER BY avg_wait_s DESC NULLS LAST, order_count DESC
         LIMIT 8`,
-        [restaurantId, dateFrom, dateTo]
+        [restaurantId, dateFrom, dateTo, tz]
       ),
       pool.query(
         `SELECT
@@ -245,9 +246,10 @@ export class OperationsAnalyticsService {
     restaurantId: string,
     params: { date_from?: string; date_to?: string } = {}
   ) {
-    const { currentBusinessDate } = await getRestaurantContext(restaurantId);
+    const { rest, currentBusinessDate } = await getRestaurantContext(restaurantId);
     const dateFrom = params.date_from || currentBusinessDate;
     const dateTo = params.date_to || currentBusinessDate;
+    const tz = (rest?.timezone || '').trim() || 'Asia/Kolkata';
     const numDays = diffDaysInclusive(dateFrom, dateTo);
 
     const [summaryRes, perTableRes] = await Promise.all([
@@ -265,12 +267,12 @@ export class OperationsAnalyticsService {
             GREATEST(0, EXTRACT(EPOCH FROM (COALESCE(ts.ended_at, NOW()) - ts.started_at))) AS occ_s
           FROM table_sessions ts
           WHERE ts.restaurant_id = $1
-            AND ts.started_at::date BETWEEN $2::date AND $3::date
+            AND (ts.started_at AT TIME ZONE $4)::date BETWEEN $2::date AND $3::date
         ),
         ords AS (
           SELECT
             COUNT(*)::int AS total_orders,
-            COUNT(DISTINCT EXTRACT(HOUR FROM COALESCE(o.pending_at, o.created_at)))::int AS active_hours
+            COUNT(DISTINCT EXTRACT(HOUR FROM (COALESCE(o.pending_at, o.created_at) AT TIME ZONE $4)))::int AS active_hours
           FROM orders o
           WHERE o.restaurant_id = $1
             AND o.business_date BETWEEN $2 AND $3
@@ -288,7 +290,7 @@ export class OperationsAnalyticsService {
           (SELECT COALESCE(SUM(occ_s), 0) FROM sess) AS total_occupied_s,
           (SELECT total_orders FROM ords) AS total_dine_in_orders,
           (SELECT active_hours FROM ords) AS active_hours`,
-        [restaurantId, dateFrom, dateTo]
+        [restaurantId, dateFrom, dateTo, tz]
       ),
       pool.query(
         `SELECT

@@ -1,5 +1,5 @@
-import { IAIModule, AIModuleName, AIExecutionContext } from '../ai-module.interface';
-import { ORDERS_TOOLS_DECLARATIONS } from './orders.declarations';
+import { IAIModule, AIModuleName, AIExecutionContext, AIToolMetadata } from '../ai-module.interface';
+import { ORDERS_TOOLS_DECLARATIONS, ORDERS_TOOL_METADATA } from './orders.declarations';
 import { OrdersService } from '@/modules/orders/orders.service';
 import { getRestaurantContext } from '../../services/restaurant-context.service';
 import { OperationsAnalyticsService } from '../../services/operations-analytics.service';
@@ -11,6 +11,10 @@ export class OrdersAIModule implements IAIModule {
 
   getFunctionDeclarations(): any[] {
     return ORDERS_TOOLS_DECLARATIONS;
+  }
+
+  getToolMetadata(): Record<string, AIToolMetadata> {
+    return ORDERS_TOOL_METADATA;
   }
 
   async execute(functionName: string, args: any, context: AIExecutionContext): Promise<any> {

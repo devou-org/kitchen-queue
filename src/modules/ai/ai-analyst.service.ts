@@ -332,6 +332,90 @@ Core Rules:
    - No unnecessary recommendations or filler text unless explicitly requested.
    - Format currency in INR (₹). Short 2-4 bullet points max.`;
 
+function resolveSimpleReadOnlyToolCall(
+  message: string,
+  allowedToolNames: Set<string>
+): Array<{ name: string; args: Record<string, any> }> {
+  const q = (message || '').trim();
+  if (!q || q.length > 140) return [];
+  if (/\b(add|create|new|update|change|edit|modify|set|move|rename|delete|remove|deactivate|adjust|restock|increment|decrement|increase|decrease|reduce|raise|lower|replenish|deduct|bump|refill|make)\b/i.test(q)) {
+    return [];
+  }
+
+  // Compute business calendar dates in Asia/Kolkata (or local) instead of UTC toISOString()
+  const istNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+  const fmt = (d: Date) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+  const today = fmt(istNow);
+  const yesterdayDate = new Date(istNow);
+  yesterdayDate.setDate(istNow.getDate() - 1);
+  const yesterday = fmt(yesterdayDate);
+  const weekStartDate = new Date(istNow);
+  weekStartDate.setDate(istNow.getDate() - 6);
+  const weekStart = fmt(weekStartDate);
+  const monthStart = `${istNow.getFullYear()}-${String(istNow.getMonth() + 1).padStart(2, '0')}-01`;
+
+  let date_from = weekStart;
+  let date_to = today;
+  if (/\byesterday\b/i.test(q) && !/\btoday\b/i.test(q)) {
+    date_from = yesterday;
+    date_to = yesterday;
+  } else if (/\btoday\b/i.test(q) && !/\byesterday\b/i.test(q)) {
+    date_from = today;
+    date_to = today;
+  } else if (/\bthis\s+(?:month|moth)\b/i.test(q)) {
+    date_from = monthStart;
+    date_to = today;
+  } else if (/\blast\s+week\b/i.test(q)) {
+    const lwEnd = new Date(istNow);
+    lwEnd.setDate(istNow.getDate() - 7);
+    const lwStart = new Date(istNow);
+    lwStart.setDate(istNow.getDate() - 13);
+    date_from = fmt(lwStart);
+    date_to = fmt(lwEnd);
+  }
+
+  const limitMatch = q.match(/\b(?:top|bottom|first|last)\s+(\d{1,2})\b/i);
+  const limit = limitMatch ? Math.min(20, Math.max(1, Number(limitMatch[1]))) : 5;
+
+  if (/\b(top|best\s*selling|highest\s*selling|most\s*sold|popular)\b.*\b(items?|products?|dishes?|sellers?)\b/i.test(q) && allowedToolNames.has('getTopProducts')) {
+    return [{ name: 'getTopProducts', args: { date_from, date_to, limit } }];
+  }
+  if (/\b(bottom|worst|least|slowest)\b.*\b(items?|products?|dishes?|movers?|moving)\b/i.test(q) && allowedToolNames.has('getBottomProducts')) {
+    return [{ name: 'getBottomProducts', args: { date_from, date_to, limit } }];
+  }
+  if (/\b(low\s*(?:in\s*)?stock|out\s*of\s*stock)\b/i.test(q) && allowedToolNames.has('listLowStockIngredients')) {
+    return [{ name: 'listLowStockIngredients', args: {} }];
+  }
+  if (/\b(cancellation|cancelled)\b/i.test(q) && allowedToolNames.has('getCancellationRate')) {
+    return [{ name: 'getCancellationRate', args: { date_from, date_to } }];
+  }
+  if (/\b(peak|rush\s*hours?|time\s*of\s*day|hourly\s*sales)\b/i.test(q) && allowedToolNames.has('getHourlySales')) {
+    return [{ name: 'getHourlySales', args: { date_from, date_to } }];
+  }
+  if (/\byesterday\b.*\bvs\b.*\btoday\b|\btoday\b.*\bvs\b.*\byesterday\b/i.test(q) && allowedToolNames.has('comparePeriods')) {
+    return [{
+      name: 'comparePeriods',
+      args: { period1_from: today, period1_to: today, period2_from: yesterday, period2_to: yesterday },
+    }];
+  }
+  if (/\b(sales\s*summary|how\s*much\s*did\s*we\s*sell|total\s*sales)\b/i.test(q) && allowedToolNames.has('getSalesSummary')) {
+    return [{ name: 'getSalesSummary', args: { date_from, date_to } }];
+  }
+  if (/\b(table\s*occupancy|occupied\s*tables?|vacant\s*tables?|free\s*tables?)\b/i.test(q) && allowedToolNames.has('getTableOccupancy')) {
+    return [{ name: 'getTableOccupancy', args: {} }];
+  }
+  if (/\b(pending\s*orders?|active\s*orders?)\b/i.test(q) && allowedToolNames.has('listOrders')) {
+    return [{ name: 'listOrders', args: { status: 'PENDING', limit: 20 } }];
+  }
+
+  return [];
+}
+
 export class AIAnalystService {
   private static registry: AIModuleRegistry = createDefaultAIModuleRegistry();
   private static router: AIModuleRouter = new AIModuleRouter(AIAnalystService.registry);
@@ -485,7 +569,6 @@ export class AIAnalystService {
     const { restaurantId, message, userId = 'admin', isAdmin = true, permissions, signal } = params;
     const startTime = Date.now();
 
-    emit({ type: 'ack', message: 'Understanding your request...' });
     emit({ type: 'step', id: 'understand', label: 'Understanding your request', status: 'running' });
 
     // Check credits before proceeding
@@ -497,32 +580,38 @@ export class AIAnalystService {
       throw new Error(msg);
     }
 
-    // 1. Resolve session ID & Access Profile
-    const [sessionId, accessProfile] = await Promise.all([
+    // 1. Resolve session ID, access profile, and model config in parallel
+    const [sessionId, accessProfile, globalConfig, maxOutputTokens] = await Promise.all([
       this.getOrCreateSession(restaurantId, params.sessionId),
       AIAccessControlService.getAccessProfile({ restaurantId, isAdmin, permissions }),
+      AIRepository.getGlobalConfig(),
+      AIRepository.getMaxOutputTokens(ANALYST_REQUEST_TYPE, 10000),
     ]);
 
-    emit({ type: 'ack', message: 'Analyzing restaurant permissions & modules...', sessionId });
+    emit({ type: 'ack', message: 'Reviewing your restaurant permissions...', sessionId });
 
-    // 2. Save user message to database
-    await pool.query(
-      `INSERT INTO ai_chat_messages (session_id, restaurant_id, role, content)
-       VALUES ($1, $2, 'user', $3)`,
-      [sessionId, restaurantId, message]
-    );
+    // 2. Save user message & load recent history in parallel
+    const [, historyRes] = await Promise.all([
+      pool.query(
+        `INSERT INTO ai_chat_messages (session_id, restaurant_id, role, content)
+         VALUES ($1, $2, 'user', $3)`,
+        [sessionId, restaurantId, message]
+      ),
+      pool.query(
+        `SELECT role, content FROM ai_chat_messages WHERE session_id = $1 ORDER BY created_at DESC LIMIT 7`,
+        [sessionId]
+      ),
+    ]);
 
-    const globalConfig = await AIRepository.getGlobalConfig();
     const model = globalConfig.model || 'gemini-flash-latest';
     const formattedModel = model.startsWith('models/') ? model : `models/${model}`;
-    const maxOutputTokens = await AIRepository.getMaxOutputTokens(ANALYST_REQUEST_TYPE, 10000);
-
-    const historyRes = await pool.query(
-      `SELECT role, content FROM ai_chat_messages WHERE session_id = $1 ORDER BY created_at DESC LIMIT 8`,
-      [sessionId]
-    );
 
     let rawMsgs = historyRes.rows.reverse();
+    // Ensure current user message is included at the end if the concurrent SELECT ran before INSERT committed
+    const lastRow = rawMsgs[rawMsgs.length - 1];
+    if (!lastRow || lastRow.role !== 'user' || lastRow.content !== message) {
+      rawMsgs.push({ role: 'user', content: message });
+    }
     while (rawMsgs.length > 0 && rawMsgs[0].role !== 'user') {
       rawMsgs.shift();
     }
@@ -555,50 +644,25 @@ export class AIAnalystService {
 
     const generateUrl = `https://generativelanguage.googleapis.com/v1beta/${formattedModel}:generateContent?key=${apiKey}`;
 
-    // Intent-Based Module Routing + Subscription Filtering
-    emit({ type: 'step', id: 'understand', label: 'Understanding your request', status: 'completed' });
-    emit({ type: 'step', id: 'route', label: 'Reviewing your restaurant permissions', status: 'running' });
+    // Subscription & RBAC Permission Filtering (AI agentNode in LangGraph handles tool/module selection directly)
+    const routeStart = Date.now();
+    emit({ type: 'step', id: 'understand', label: 'Understood your request', status: 'completed' });
 
-    const priorHistory = rawMsgs.slice(0, -1);
-    const routingResult = await this.router.resolveModulesWithAI({
-      message,
-      history: priorHistory,
-      generateUrl,
-      signal,
-    });
+    const allModules = this.registry.getAllModuleNames();
     const { allowed: allowedModules, locked: lockedModules } = AIAccessControlService.filterAuthorizedModules(
-      routingResult.selectedModules,
+      allModules,
       accessProfile
     );
 
-    const MUTATING_TOOLS = new Set([
-      'createProduct',
-      'updateProduct',
-      'deleteProduct',
-      'createCategory',
-      'deleteCategory',
-      'updateIngredientStock',
-      'createExpense',
-      'deleteExpense',
-    ]);
-    const hasMutationIntent = routingResult.routedByAI
-      ? Boolean(routingResult.needsMutation)
-      : /\b(add|create|new|update|change|edit|modify|set|move|rename|delete|remove|deactivate|adjust|restock|increment|decrement|increase|decrease|reduce|raise|lower|replenish|deduct|bump|refill|make)\b/i.test(message);
-
-    const rawDeclarations = this.registry.getDeclarationsForModules(
-      allowedModules.length > 0 ? allowedModules : ['sales']
-    );
-    const filteredDeclarations = rawDeclarations
-      .map(group => ({
-        functionDeclarations: hasMutationIntent
-          ? group.functionDeclarations
-          : group.functionDeclarations.filter((d: any) => !MUTATING_TOOLS.has(d.name)),
-      }))
-      .filter(group => group.functionDeclarations.length > 0);
-
-    const dynamicTools = filteredDeclarations.length > 0
-      ? filteredDeclarations
-      : this.registry.getDeclarationsForModules(['sales']);
+    const authorizedToolEntries = allowedModules.length > 0
+      ? this.registry.getAuthorizedToolEntries(allowedModules, accessProfile)
+      : [];
+    const dynamicTools = authorizedToolEntries.length > 0
+      ? [{ functionDeclarations: authorizedToolEntries.map((t) => t.declaration) }]
+      : [];
+    const allowedToolNames = new Set<string>(authorizedToolEntries.map((t) => t.name));
+    const fastPendingToolCalls = resolveSimpleReadOnlyToolCall(message, allowedToolNames);
+    const routingDurationMs = Date.now() - routeStart;
 
     emit({
       type: 'step',
@@ -626,8 +690,10 @@ export class AIAnalystService {
         sessionId,
         accessProfile,
         generateUrl,
+        apiKey,
         maxOutputTokens,
         dynamicTools,
+        authorizedToolEntries,
         dynamicSystemInstruction,
         systemInstructionBase: ANALYST_SYSTEM_INSTRUCTION,
         maxIterations: 5,
@@ -639,7 +705,7 @@ export class AIAnalystService {
       const stream = await analystGraph.stream(
         {
           contents: [...contents],
-          pendingToolCalls: [],
+          pendingToolCalls: fastPendingToolCalls,
           executedToolCalls: [],
           seenToolSignatures: [],
           pendingConfirmations: [],
@@ -693,37 +759,37 @@ export class AIAnalystService {
       const finalInputTokens = totalInputTokens || estimatedInputTokens;
       const totalTokens = finalInputTokens + totalOutputTokens;
 
-      await pool.query(
-        `INSERT INTO ai_chat_messages (session_id, restaurant_id, role, content, tool_calls, tool_results, tokens_used)
-         VALUES ($1, $2, 'model', $3, $4, $5, $6)`,
-        [
-          sessionId,
+      await Promise.all([
+        pool.query(
+          `INSERT INTO ai_chat_messages (session_id, restaurant_id, role, content, tool_calls, tool_results, tokens_used)
+           VALUES ($1, $2, 'model', $3, $4, $5, $6)`,
+          [
+            sessionId,
+            restaurantId,
+            finalAnswer,
+            JSON.stringify(executedToolCalls.map(t => ({ name: t.name, args: t.args }))),
+            JSON.stringify(executedToolCalls.map(t => t.result)),
+            totalTokens
+          ]
+        ),
+        pool.query(
+          `UPDATE ai_chat_sessions
+           SET updated_at = CURRENT_TIMESTAMP,
+               title = CASE WHEN title = 'Business Analysis Chat' THEN $1 ELSE title END
+           WHERE id = $2`,
+          [message.substring(0, 50), sessionId]
+        ),
+        AIRepository.logRequestUsage({
           restaurantId,
-          finalAnswer,
-          JSON.stringify(executedToolCalls.map(t => ({ name: t.name, args: t.args }))),
-          JSON.stringify(executedToolCalls.map(t => t.result)),
-          totalTokens
-        ]
-      );
-
-      await pool.query(
-        `UPDATE ai_chat_sessions
-         SET updated_at = CURRENT_TIMESTAMP,
-             title = CASE WHEN title = 'Business Analysis Chat' THEN $1 ELSE title END
-         WHERE id = $2`,
-        [message.substring(0, 50), sessionId]
-      );
-
-      await AIRepository.logRequestUsage({
-        restaurantId,
-        requestType: ANALYST_REQUEST_TYPE,
-        model,
-        inputTokens: finalInputTokens,
-        outputTokens: totalOutputTokens,
-        totalTokens,
-        status: 'SUCCESS',
-        responseTimeMs
-      });
+          requestType: ANALYST_REQUEST_TYPE,
+          model,
+          inputTokens: finalInputTokens,
+          outputTokens: totalOutputTokens,
+          totalTokens,
+          status: 'SUCCESS',
+          responseTimeMs
+        }),
+      ]);
 
       const payload = {
         success: true,
@@ -735,10 +801,10 @@ export class AIAnalystService {
         routing: {
           modules: allowedModules,
           lockedModules,
-          primaryModule: routingResult.primaryModule,
-          confidence: routingResult.confidence,
-          routingDurationMs: routingResult.routingDurationMs,
-          isFallback: routingResult.isFallback
+          primaryModule: allowedModules[0] || 'sales',
+          confidence: 1,
+          routingDurationMs,
+          isFallback: false
         },
         tokens: {
           input: finalInputTokens,

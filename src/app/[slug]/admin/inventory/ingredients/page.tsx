@@ -9,6 +9,8 @@ import {
   Filter,
   X,
   Edit2,
+  Trash2,
+  MoreVertical,
   Check,
   AlertTriangle,
   ChevronRight,
@@ -51,6 +53,13 @@ export default function IngredientsPage() {
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Delete Confirmation Modal state
+  const [deleteTarget, setDeleteTarget] = useState<InventoryItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // Card action menu state
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+
   // Form Fields
   const [formName, setFormName] = useState('');
   const [formCategory, setFormCategory] = useState('');
@@ -67,6 +76,10 @@ export default function IngredientsPage() {
 
   // Category creation quick popover
   const [newCatName, setNewCatName] = useState('');
+  const [showManageCats, setShowManageCats] = useState(false);
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [editingCatName, setEditingCatName] = useState('');
+  const [catActionBusy, setCatActionBusy] = useState(false);
   const [showAddCat, setShowAddCat] = useState(false);
 
   const fetchDependencies = async () => {
@@ -91,6 +104,7 @@ export default function IngredientsPage() {
         category_id: selectedCategory || undefined,
         search: search.trim() || undefined,
         status: selectedStatus || undefined,
+        is_active: true,
       });
       if (res.success && res.data) {
         setItems(res.data);
@@ -107,6 +121,13 @@ export default function IngredientsPage() {
   useEffect(() => {
     fetchDependencies();
   }, []);
+
+  useEffect(() => {
+    if (!openMenuId) return;
+    const closeMenu = () => setOpenMenuId(null);
+    window.addEventListener('click', closeMenu);
+    return () => window.removeEventListener('click', closeMenu);
+  }, [openMenuId]);
 
   useEffect(() => {
     fetchItems();
@@ -220,7 +241,7 @@ export default function IngredientsPage() {
       const res = await inventoryService.createCategory(newCatName.trim());
       if (res.success && res.data) {
         toast.success(`Category "${newCatName}" added!`);
-        setCategories((prev) => [...prev, res.data!]);
+        setCategories((prev) => [...prev, res.data!].sort((a, b) => a.name.localeCompare(b.name)));
         setFormCategory(res.data.id);
         setNewCatName('');
         setShowAddCat(false);
@@ -229,6 +250,75 @@ export default function IngredientsPage() {
       }
     } catch {
       toast.error('Failed to add category');
+    }
+  };
+
+  const handleSaveEditCategory = async (id: string) => {
+    const trimmed = editingCatName.trim();
+    if (!trimmed) return;
+    setCatActionBusy(true);
+    try {
+      const res = await inventoryService.updateCategory(id, trimmed);
+      if (res.success && res.data) {
+        setCategories((prev) =>
+          prev.map((c) => (c.id === id ? res.data! : c)).sort((a, b) => a.name.localeCompare(b.name))
+        );
+        setEditingCatId(null);
+        setEditingCatName('');
+        toast.success('Category updated');
+        fetchItems();
+      } else {
+        toast.error(res.error || 'Failed to update category');
+      }
+    } catch {
+      toast.error('Failed to update category');
+    } finally {
+      setCatActionBusy(false);
+    }
+  };
+
+  const handleDeleteCategory = async (cat: InventoryCategory) => {
+    setCatActionBusy(true);
+    try {
+      const res = await inventoryService.deleteCategory(cat.id);
+      if (res.success) {
+        setCategories((prev) => prev.filter((c) => c.id !== cat.id));
+        if (formCategory === cat.id) setFormCategory('');
+        if (selectedCategory === cat.id) setSelectedCategory('');
+        toast.success(`Category "${cat.name}" deleted`);
+        fetchItems();
+      } else {
+        toast.error(res.error || 'Failed to delete category');
+      }
+    } catch {
+      toast.error('Failed to delete category');
+    } finally {
+      setCatActionBusy(false);
+    }
+  };
+
+  const handleOpenDeleteModal = (item: InventoryItem, e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setDeleteTarget(item);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await inventoryService.deleteItem(deleteTarget.id);
+      if (res.success) {
+        toast.success(`Deleted ${deleteTarget.name}`);
+        setDeleteTarget(null);
+        fetchItems();
+      } else {
+        toast.error(res.error || 'Failed to delete ingredient');
+      }
+    } catch {
+      toast.error('Network error deleting ingredient');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -684,24 +774,108 @@ export default function IngredientsPage() {
                       >
                         {badgeText}
                       </span>
-                      <button
-                        type="button"
-                        onClick={(e) => handleOpenEditModal(item, e)}
-                        title="Edit Ingredient"
-                        style={{
-                          background: '#F8FAFC',
-                          border: '1px solid #E2E8F0',
-                          padding: '5px',
-                          borderRadius: '6px',
-                          cursor: 'pointer',
-                          color: '#64748B',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
+                      <div
+                        style={{ position: 'relative' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          e.preventDefault();
                         }}
                       >
-                        <Edit2 size={13} />
-                      </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            e.preventDefault();
+                            setOpenMenuId((prev) => (prev === item.id ? null : item.id));
+                          }}
+                          title="More actions"
+                          aria-label="More actions"
+                          style={{
+                            background: '#F8FAFC',
+                            border: '1px solid #E2E8F0',
+                            padding: '5px',
+                            borderRadius: '6px',
+                            cursor: 'pointer',
+                            color: '#64748B',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <MoreVertical size={14} />
+                        </button>
+
+                        {openMenuId === item.id && (
+                          <div
+                            style={{
+                              position: 'absolute',
+                              top: 'calc(100% + 4px)',
+                              right: 0,
+                              zIndex: 30,
+                              minWidth: '130px',
+                              backgroundColor: '#FFFFFF',
+                              border: '1px solid #E2E8F0',
+                              borderRadius: '8px',
+                              boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.12)',
+                              padding: '4px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '2px',
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                setOpenMenuId(null);
+                                handleOpenEditModal(item, e);
+                              }}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '8px',
+                                width: '100%',
+                                padding: '7px 10px',
+                                border: 'none',
+                                background: 'transparent',
+                                borderRadius: '6px',
+                                fontSize: '12.5px',
+                                fontWeight: 600,
+                                color: '#334155',
+                                cursor: 'pointer',
+                                textAlign: 'left',
+                              }}
+                            >
+                              <Edit2 size={13} />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                setOpenMenuId(null);
+                                handleOpenDeleteModal(item, e);
+                              }}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '8px',
+                                width: '100%',
+                                padding: '7px 10px',
+                                border: 'none',
+                                background: 'transparent',
+                                borderRadius: '6px',
+                                fontSize: '12.5px',
+                                fontWeight: 600,
+                                color: '#DC2626',
+                                cursor: 'pointer',
+                                textAlign: 'left',
+                              }}
+                            >
+                              <Trash2 size={13} />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -831,13 +1005,29 @@ export default function IngredientsPage() {
                     <label style={{ fontSize: '11px', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>
                       Category
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => setShowAddCat(!showAddCat)}
-                      style={{ background: 'none', border: 'none', color: '#2563EB', fontSize: '10px', fontWeight: 700, cursor: 'pointer', padding: 0 }}
-                    >
-                      + New
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowManageCats(!showManageCats);
+                          setShowAddCat(false);
+                          setEditingCatId(null);
+                        }}
+                        style={{ background: 'none', border: 'none', color: '#64748B', fontSize: '10px', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                      >
+                        {showManageCats ? 'Close' : 'Manage'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAddCat(!showAddCat);
+                          setShowManageCats(false);
+                        }}
+                        style={{ background: 'none', border: 'none', color: '#2563EB', fontSize: '10px', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                      >
+                        + New
+                      </button>
+                    </div>
                   </div>
                   <CustomSelect
                     buttonStyle={{ height: '38px', borderRadius: '8px', fontSize: '13px' }}
@@ -867,6 +1057,157 @@ export default function IngredientsPage() {
                       >
                         Add
                       </button>
+                    </div>
+                  )}
+
+                  {/* Inline Edit / Delete Categories list */}
+                  {showManageCats && (
+                    <div
+                      style={{
+                        marginTop: '6px',
+                        border: '1px solid #E2E8F0',
+                        borderRadius: '8px',
+                        background: '#F8FAFC',
+                        maxHeight: '160px',
+                        overflowY: 'auto',
+                        padding: '6px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px',
+                      }}
+                    >
+                      {categories.length === 0 ? (
+                        <div style={{ fontSize: '11px', color: '#64748B', textAlign: 'center', padding: '8px' }}>
+                          No categories yet.
+                        </div>
+                      ) : (
+                        categories.map((cat) => (
+                          <div
+                            key={cat.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '6px',
+                              background: '#FFFFFF',
+                              border: '1px solid #E2E8F0',
+                              borderRadius: '6px',
+                              padding: '4px 8px',
+                            }}
+                          >
+                            {editingCatId === cat.id ? (
+                              <>
+                                <input
+                                  type="text"
+                                  value={editingCatName}
+                                  onChange={(e) => setEditingCatName(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      e.preventDefault();
+                                      handleSaveEditCategory(cat.id);
+                                    } else if (e.key === 'Escape') {
+                                      setEditingCatId(null);
+                                    }
+                                  }}
+                                  autoFocus
+                                  style={{
+                                    flex: 1,
+                                    minWidth: 0,
+                                    padding: '3px 6px',
+                                    borderRadius: '4px',
+                                    border: '1px solid #CBD5E1',
+                                    fontSize: '11.5px',
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  disabled={catActionBusy}
+                                  onClick={() => handleSaveEditCategory(cat.id)}
+                                  style={{
+                                    border: 'none',
+                                    background: '#059669',
+                                    color: '#FFFFFF',
+                                    borderRadius: '4px',
+                                    padding: '3px 7px',
+                                    fontSize: '10.5px',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingCatId(null)}
+                                  style={{
+                                    border: '1px solid #E2E8F0',
+                                    background: '#FFFFFF',
+                                    color: '#64748B',
+                                    borderRadius: '4px',
+                                    padding: '3px 6px',
+                                    fontSize: '10.5px',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  ✕
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <span
+                                  style={{
+                                    flex: 1,
+                                    minWidth: 0,
+                                    fontSize: '11.5px',
+                                    fontWeight: 600,
+                                    color: '#1E293B',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {cat.name}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={catActionBusy}
+                                  onClick={() => {
+                                    setEditingCatId(cat.id);
+                                    setEditingCatName(cat.name);
+                                  }}
+                                  style={{
+                                    border: 'none',
+                                    background: 'transparent',
+                                    color: '#2563EB',
+                                    fontSize: '10.5px',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    padding: '2px 4px',
+                                  }}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={catActionBusy}
+                                  onClick={() => handleDeleteCategory(cat)}
+                                  style={{
+                                    border: 'none',
+                                    background: 'transparent',
+                                    color: '#DC2626',
+                                    fontSize: '10.5px',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    padding: '2px 4px',
+                                  }}
+                                >
+                                  Delete
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        ))
+                      )}
                     </div>
                   )}
                 </div>
@@ -1100,6 +1441,60 @@ export default function IngredientsPage() {
                 </button>
               </div>
             </form>
+      </InventoryModal>
+
+      {/* Delete Confirmation Modal */}
+      <InventoryModal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        title="Delete Ingredient"
+        maxWidth="420px"
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <p style={{ margin: 0, fontSize: '13.5px', color: '#475569', lineHeight: 1.5 }}>
+            Are you sure you want to delete <strong style={{ color: '#0F172A' }}>{deleteTarget?.name}</strong>? It will be removed from active ingredients while preserving historical stock ledger records.
+          </p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+              style={{
+                padding: '8px 16px',
+                borderRadius: '8px',
+                border: '1px solid #CBD5E1',
+                backgroundColor: '#FFFFFF',
+                color: '#475569',
+                fontSize: '13px',
+                fontWeight: 600,
+                cursor: deleting ? 'not-allowed' : 'pointer',
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleConfirmDelete}
+              style={{
+                padding: '8px 18px',
+                borderRadius: '8px',
+                border: 'none',
+                backgroundColor: '#DC2626',
+                color: '#FFFFFF',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: deleting ? 'not-allowed' : 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              {deleting && <Loader2 size={14} className="animate-spin" />}
+              <span>{deleting ? 'Deleting...' : 'Delete'}</span>
+            </button>
+          </div>
+        </div>
       </InventoryModal>
     </AdminContentWrapper>
   );

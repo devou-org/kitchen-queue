@@ -404,9 +404,9 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
         document.documentElement.offsetHeight
       );
 
-      // When the user scrolls near the bottom of the page (within 90px of bottom),
+      // When the user scrolls near the bottom of a long page (within 90px of bottom),
       // make the floating button fade out so it doesn't intercept pagination/footer controls.
-      if (docHeight > windowHeight + 50) {
+      if (scrollY > 40 && docHeight > windowHeight + 120) {
         const distanceFromBottom = docHeight - (scrollY + windowHeight);
         setIsNearBottom(distanceFromBottom <= 90);
       } else {
@@ -516,6 +516,7 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
               )}
 
               <button
+                className="ai-expand-btn"
                 onClick={() => setIsExpanded(!isExpanded)}
                 title={isExpanded ? 'Minimize width' : 'Maximize width'}
                 style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', color: '#64748B', padding: '6px', borderRadius: '8px', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
@@ -651,7 +652,17 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                     )}
                   </div>
 
-                  <div className="selectable-text" style={{ maxWidth: '82%', minWidth: 0, userSelect: 'text', WebkitUserSelect: 'text' }}>
+                  <div
+                    className="selectable-text"
+                    style={{
+                      flex: isUser ? undefined : 1,
+                      width: isUser ? undefined : '100%',
+                      maxWidth: isUser ? '82%' : '100%',
+                      minWidth: 0,
+                      userSelect: 'text',
+                      WebkitUserSelect: 'text',
+                    }}
+                  >
                     <div style={{
                       padding: '8px 12px',
                       borderRadius: isUser ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
@@ -702,7 +713,7 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                 }}>
                   <img src={QDINE_LOGO_URL} alt="Qdine" style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scale(1.3)' }} />
                 </div>
-                <div style={{ maxWidth: '85%', flex: 1, paddingTop: '2px' }}>
+                <div style={{ maxWidth: '100%', minWidth: 0, flex: 1, paddingTop: '2px' }}>
                   <AgentTimeline
                     steps={liveSteps.length > 0 ? liveSteps : [{ id: 'understand', label: activeToolStep || 'Understanding your request', status: 'running' }]}
                     primaryColor={primaryColor}
@@ -907,50 +918,15 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
           right: 20px;
           width: min(420px, calc(100vw - 32px));
           height: min(560px, calc(100vh - 40px));
-          max-width: 100vw;
-          max-height: 100vh;
+          max-width: calc(100vw - 32px);
+          max-height: calc(100vh - 40px);
           z-index: 9999;
           font-family: inherit;
           transform-origin: bottom right;
           will-change: width, height;
           transition:
-            width 0.42s cubic-bezier(0.16, 1, 0.3, 1),
-            height 0.42s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-        .ai-panel-wrap.expanded {
-          bottom: 20px;
-          right: 20px;
-          width: calc(100vw - 240px);
-          height: calc(100vh - 40px);
-        }
-        body:has(.sidebar.collapsed) .ai-panel-wrap.expanded {
-          width: calc(100vw - 108px);
-        }
-        body:has(.sidebar.maximized-hidden) .ai-panel-wrap.expanded {
-          width: calc(100vw - 40px);
-        }
-        @media (max-width: 768px) {
-          .ai-panel-wrap.expanded {
-            bottom: 12px;
-            right: 12px;
-            width: calc(100vw - 24px);
-            height: calc(100vh - 24px);
-          }
-        }
-        .ai-panel-wrap {
-          position: fixed;
-          bottom: 20px;
-          right: 20px;
-          width: 420px;
-          height: 560px;
-          max-width: calc(100vw - 32px);
-          max-height: calc(100vh - 40px);
-          z-index: 9999;
-          font-family: inherit;
-          will-change: width, height;
-          transition:
-            width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-            height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+            width 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+            height 0.3s cubic-bezier(0.22, 1, 0.36, 1);
         }
         .ai-panel-wrap.expanded {
           bottom: 20px;
@@ -967,13 +943,17 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
           width: calc(100vw - 40px);
         }
         @media (max-width: 768px) {
+          .ai-expand-btn {
+            display: none !important;
+          }
+          .ai-panel-wrap,
           .ai-panel-wrap.expanded {
-            bottom: 12px;
-            right: 12px;
-            width: calc(100vw - 24px);
-            height: calc(100vh - 24px);
-            max-width: none;
-            max-height: none;
+            bottom: 10px;
+            right: 10px;
+            width: calc(100vw - 20px) !important;
+            height: calc(100dvh - 20px) !important;
+            max-width: none !important;
+            max-height: none !important;
           }
         }
         @keyframes slideUp {

@@ -1,3 +1,5 @@
+import type { AIToolMetadata } from '../ai-module.interface';
+
 export const PRODUCTS_TOOLS_DECLARATIONS = [
   {
     name: 'listProducts',
@@ -93,3 +95,69 @@ export const PRODUCTS_TOOLS_DECLARATIONS = [
     },
   },
 ];
+
+export const PRODUCTS_TOOL_METADATA: Record<string, AIToolMetadata> = {
+  listProducts: {
+    examples: [
+      'Show all items in the Mains category',
+      'Menu mein kaunse items out of stock hain?',
+      'What is the price of Cheese Burger?',
+      'Kitne items Beverages counter par hain?',
+    ],
+    notFor: 'Do not use for top-selling rankings or raw ingredient stock.',
+  },
+  createProduct: {
+    examples: [
+      'Add a new dish Paneer Tikka for ₹280 in Mains',
+      'Naya menu item Cold Coffee ₹120 add karo',
+      'Create product Chicken Biryani at 250 rupees',
+      'Add Masala Chai to Beverages category',
+    ],
+    notFor: 'Do not use for updating existing items or creating categories.',
+  },
+  updateProduct: {
+    examples: [
+      'Change Cheese Burger price to ₹180',
+      'Ghee rice ko out of stock mark karo',
+      'Increase stock of Sulaimani Tea by 20',
+      'Move Chicken Biryani to main counter',
+    ],
+    notFor: 'Do not use for creating new dishes or updating raw ingredients.',
+  },
+  deleteProduct: {
+    examples: [
+      'Delete Cheese Burger from the menu',
+      'Menu se old pasta item hata do',
+      'Remove discontinued item tert',
+      'Delete product Sulaimani Tea',
+    ],
+    notFor: 'Do not use for marking an item out of stock.',
+  },
+  listCategories: {
+    examples: [
+      'List all menu categories',
+      'Hamare menu mein kaunsi categories hain?',
+      'Show all food sections in order',
+      'What categories exist on the menu?',
+    ],
+    notFor: 'Do not use for category sales performance.',
+  },
+  createCategory: {
+    examples: [
+      'Create a new menu category Desserts',
+      'Nayi category Korean add karo',
+      'Add Beverages section to menu',
+      'Create category Starters',
+    ],
+    notFor: 'Do not use for adding products or expense categories.',
+  },
+  deleteCategory: {
+    examples: [
+      'Delete the Starters category',
+      'Menu se Snacks category remove karo',
+      'Remove unused category Desserts',
+      'Delete category Drinks',
+    ],
+    notFor: 'Do not use for deleting individual dishes.',
+  },
+};
