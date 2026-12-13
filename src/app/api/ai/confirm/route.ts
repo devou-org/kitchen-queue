@@ -3,8 +3,9 @@ import { AIAccessControlService } from '@/modules/ai/security/ai-access-control.
 import { AIConfirmationService } from '@/modules/ai/security/ai-confirmation.service';
 import { ProductsService } from '@/modules/products/products.service';
 import { FinanceService } from '@/modules/finance/finance.service';
-import { createCategory, deleteCategory } from '@/lib/db';
+import { createCategory, deleteCategory, createLoyaltyReward, updateLoyaltyReward, deleteLoyaltyReward } from '@/lib/db';
 import { updateIngredientStock } from '@/modules/inventory/inventory.service';
+import { createInventoryItem, updateInventoryItem, recordWastage } from '@/lib/inventory';
 import { classifyAIError, AIAgentError } from '@/modules/ai/errors/ai-error-handler';
 
 export async function POST(request: NextRequest) {
@@ -69,6 +70,31 @@ export async function POST(request: NextRequest) {
           break;
         case 'updateIngredientStock':
           result = await updateIngredientStock(auth.restaurantId, args.itemId, args.newQuantity);
+          break;
+        case 'addIngredient':
+          result = await createInventoryItem(auth.restaurantId, args);
+          break;
+        case 'editIngredient':
+          result = await updateInventoryItem(auth.restaurantId, args.itemId, args.updates);
+          break;
+        case 'deleteIngredient':
+          result = await updateInventoryItem(auth.restaurantId, args.itemId, { is_active: false });
+          break;
+        case 'logWastage':
+          result = await recordWastage(auth.restaurantId, {
+            item_id: args.itemId,
+            quantity: args.quantity,
+            reason: args.reason,
+          });
+          break;
+        case 'createLoyaltyReward':
+          result = await createLoyaltyReward(auth.restaurantId, args);
+          break;
+        case 'updateLoyaltyReward':
+          result = await updateLoyaltyReward(auth.restaurantId, args.rewardId, args.updates);
+          break;
+        case 'deleteLoyaltyReward':
+          result = await deleteLoyaltyReward(auth.restaurantId, args.rewardId);
           break;
         case 'createExpense':
           result = await FinanceService.createExpense({

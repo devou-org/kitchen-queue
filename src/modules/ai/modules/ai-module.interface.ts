@@ -7,6 +7,7 @@ export type AIModuleName =
   | 'products'
   | 'orders'
   | 'finance'
+  | 'loyalty'
   | 'knowledge'
   | 'external';
 
