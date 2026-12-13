@@ -172,6 +172,18 @@ export function buildUIBlocksFromToolCalls(
       }
 
       case 'getInventorySummary': {
+        if ((res.total_ingredients ?? 0) > 0) {
+          blocks.push({
+            type: 'kpis',
+            title: 'Inventory Ingredients Overview',
+            items: [
+              { label: 'Total Ingredients', value: String(res.total_ingredients ?? 0) },
+              { label: 'Available', value: String(res.ingredients_available_count ?? 0), tone: 'success' },
+              { label: 'Low Stock', value: String(res.ingredients_low_stock_count ?? 0), tone: 'warning' },
+              { label: 'Out of Stock', value: String(res.ingredients_out_of_stock_count ?? 0), tone: 'danger' },
+            ],
+          });
+        }
         blocks.push({
           type: 'kpis',
           title: 'Product Stock Overview',
