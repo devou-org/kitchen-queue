@@ -1,7 +1,7 @@
 export const INVENTORY_TOOLS_DECLARATIONS = [
   {
     name: 'getInventorySummary',
-    description: 'Returns current product stock status, low stock count, and out-of-stock menu items.',
+    description: 'Returns BOTH raw inventory ingredients overview (total ingredients, stock value, low-stock & out-of-stock ingredients) AND menu product stock status.',
     parameters: {
       type: 'OBJECT',
       properties: {},
