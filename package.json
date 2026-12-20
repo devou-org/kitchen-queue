@@ -13,6 +13,7 @@
     "start": "next start",
     "lint": "eslint",
     "migrate:bill-printer": "node scripts/run_migration_bill_printer.js",
+    "migrate:bill-footer": "node scripts/run_migration_bill_footer.js",
     "migrate:menu-order-timer": "node scripts/run_migration_products_and_order_timer.js"
   },
   "dependencies": {

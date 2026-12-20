@@ -233,6 +233,9 @@ export interface BillPrintItem {
 
 export interface BillPrintData {
   restaurantName?: string;
+  logoUrl?: string;
+  logoEscposBase64?: string;
+  footerMessage?: string;
   timezone?: string;
   address?: string;
   phone?: string;
@@ -257,6 +260,26 @@ export interface BillPrintData {
 }
 
 /**
+ * Build a standard ESC/POS raster bit-image command (GS v 0)
+ * @param widthPx Image width in pixels (rounded/padded to multiple of 8)
+ * @param heightPx Image height in pixels
+ * @param bitmapBytes Packed 1-bit MSB-first monochrome bitmap bytes ((widthPx / 8) * heightPx)
+ */
+export function buildEscposRasterCommand(
+  widthPx: number,
+  heightPx: number,
+  bitmapBytes: Uint8Array
+): Buffer {
+  const widthBytes = Math.ceil(widthPx / 8);
+  const xL = widthBytes & 0xff;
+  const xH = (widthBytes >> 8) & 0xff;
+  const yL = heightPx & 0xff;
+  const yH = (heightPx >> 8) & 0xff;
+  const header = Buffer.from([GS, 0x76, 0x30, 0x00, xL, xH, yL, yH]);
+  return Buffer.concat([header, Buffer.from(bitmapBytes)]);
+}
+
+/**
  * Format and build raw ESC/POS byte buffer for a Customer Bill / Invoice
  * Formatted to match the clean, modern BillTemplate on 80mm thermal printers.
  */
@@ -270,8 +293,19 @@ export function buildBillEscposBuffer(data: BillPrintData): Buffer {
   // 1. Initialize printer
   addRaw(ESCPOS.INIT);
 
-  // 2. Restaurant Header (Centered)
+  // 2. Restaurant Logo (ESC/POS GS v 0 raster) + Header (Centered)
   addRaw(ESCPOS.ALIGN_CENTER);
+  if (data.logoEscposBase64) {
+    try {
+      const logoBuf = Buffer.from(data.logoEscposBase64, 'base64');
+      if (logoBuf.length > 0) {
+        addRaw(logoBuf);
+        addLine('');
+      }
+    } catch {
+      // Ignore invalid logo buffer
+    }
+  }
   addRaw(ESCPOS.BOLD_ON);
   addRaw(ESCPOS.TEXT_DOUBLE_SIZE);
   addLine(data.restaurantName || 'QDINE');
@@ -431,14 +465,23 @@ export function buildBillEscposBuffer(data: BillPrintData): Buffer {
     addLine('------------------------------------------');
   }
 
-  // 7. Footer Message (Centered, Matching Template)
+  // 7. Footer Message (Centered, Custom per restaurant or default)
+  const customFooterLines = (data.footerMessage || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const footerLines =
+    customFooterLines.length > 0
+      ? customFooterLines
+      : ['Thank you for your visit!', 'We hope you enjoyed your meal.', 'Please visit us again!'];
+
   addRaw(ESCPOS.ALIGN_CENTER);
   addLine('');
-  addRaw(ESCPOS.BOLD_ON);
-  addLine('Thank you for your visit!');
-  addRaw(ESCPOS.BOLD_OFF);
-  addLine('We hope you enjoyed your meal.');
-  addLine('Please visit us again!');
+  footerLines.forEach((line, idx) => {
+    if (idx === 0) addRaw(ESCPOS.BOLD_ON);
+    addLine(line);
+    if (idx === 0) addRaw(ESCPOS.BOLD_OFF);
+  });
   addLine('');
 
   // 8. Cut & Feed Lines

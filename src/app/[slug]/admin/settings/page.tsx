@@ -212,6 +212,7 @@ export default function AdminSettings() {
   const [kitchenMode, setKitchenMode] = useState<'KOT' | 'KDS'>('KOT');
   const [menuTitle, setMenuTitle] = useState("Today's Specials");
   const [menuDescription, setMenuDescription] = useState("Hand-curated coastal delicacies prepared with traditional recipes.");
+  const [billFooterMessage, setBillFooterMessage] = useState('');
 
   // Admin Security & Credentials State
   const [adminEmail, setAdminEmail] = useState('');
@@ -320,6 +321,7 @@ export default function AdminSettings() {
       setKitchenMode(((restaurant as any).kitchen_mode || 'KOT').toUpperCase() === 'KDS' ? 'KDS' : 'KOT');
       setMenuTitle(restaurant.menu_title || "Today's Specials");
       setMenuDescription(restaurant.menu_description || "Hand-curated coastal delicacies prepared with traditional recipes.");
+      setBillFooterMessage((restaurant as any).bill_footer_message || '');
       const tzVal = restaurant.timezone || 'Asia/Kolkata';
       const openVal = restaurant.opening_time || '09:00:00';
       const closeVal = restaurant.closing_time || '22:00:00';
@@ -433,6 +435,7 @@ export default function AdminSettings() {
           kitchen_mode: kitchenMode,
           menu_title: menuTitle || null,
           menu_description: menuDescription || null,
+          bill_footer_message: billFooterMessage.trim() || null,
           timezone,
           opening_time: openingTime,
           closing_time: closingTime,
@@ -806,6 +809,18 @@ export default function AdminSettings() {
                     style={{ ...S.input, height: '70px', resize: 'vertical' }}
                     placeholder="e.g. Hand-curated coastal delicacies prepared with traditional recipes."
                   />
+                </div>
+
+                <div>
+                  <label style={S.label}>Bill Footer Message</label>
+                  <textarea
+                    value={billFooterMessage} onChange={e => setBillFooterMessage(e.target.value)}
+                    style={{ ...S.input, height: '84px', resize: 'vertical' }}
+                    placeholder={"Thank you for visiting!\nVisit us again!\nWe appreciate your business."}
+                  />
+                  <p style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
+                    Printed at the bottom of every customer bill (supports multiple lines). Leave blank for the default message.
+                  </p>
                 </div>
 
                 {/* Menu Layout Switcher */}
