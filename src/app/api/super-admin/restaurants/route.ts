@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAllRestaurants, createRestaurant } from '@/lib/db';
 import { verifyToken } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
 async function requireSuperAdmin(request: NextRequest) {
   const token = request.cookies.get('super_admin_token')?.value
@@ -12,7 +13,7 @@ async function requireSuperAdmin(request: NextRequest) {
 }
 
 // GET /api/super-admin/restaurants — list all restaurants
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   const admin = await requireSuperAdmin(request);
   if (!admin) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
 
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
 }
 
 // POST /api/super-admin/restaurants — create a restaurant
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   const admin = await requireSuperAdmin(request);
   if (!admin) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
 
@@ -53,3 +54,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'Failed to create restaurant' }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/super-admin/restaurants', _GET);
+export const POST = withObservability('/api/super-admin/restaurants', _POST);

@@ -3,8 +3,9 @@ import { verifyPassword, generateAccessToken, generateRefreshToken } from '@/lib
 import { getAdminByEmail, getStaffByEmail, getRestaurantById } from '@/lib/db';
 import { checkRestaurantOperatingHours } from '@/lib/operating-hours';
 import sql from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => ({}));
     const { email, password } = body;
@@ -280,3 +281,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withObservability('/api/auth/centralized-login', _POST);

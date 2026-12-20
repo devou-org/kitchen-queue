@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import sql, { pool } from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '50', 10), 1), 100);
@@ -35,3 +36,4 @@ export async function GET(request: NextRequest) {
   }
 }
 
+export const GET = withObservability('/api/system-updates', _GET);

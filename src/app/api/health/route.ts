@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
+import { withObservability } from '@/lib/observability';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+async function _GET() {
   return new NextResponse(JSON.stringify({ status: 'ok', timestamp: Date.now() }), {
     status: 200,
     headers: {
@@ -14,7 +15,7 @@ export async function GET() {
   });
 }
 
-export async function HEAD() {
+async function _HEAD() {
   return new NextResponse(null, {
     status: 200,
     headers: {
@@ -23,3 +24,5 @@ export async function HEAD() {
   });
 }
 
+export const GET = withObservability('/api/health', _GET);
+export const HEAD = withObservability('/api/health', _HEAD);

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDailyAnalytics, getPeakHours, getTopProducts, getDashboardStats, getKitchenSnapshot, getPaymentMethodAnalytics, getRestaurantBySlug, pool } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
 const getDateRange = (req: NextRequest) => {
   const { searchParams } = new URL(req.url);
@@ -12,7 +13,7 @@ const getDateRange = (req: NextRequest) => {
   };
 };
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   const slug = request.headers.get('x-restaurant-slug') || 'demo';
   const restaurant = await getRestaurantBySlug(slug);
   if (!restaurant) return NextResponse.json({ success: false, error: 'Restaurant not found' }, { status: 404 });
@@ -102,3 +103,4 @@ export async function GET(request: NextRequest) {
   }
 }
 
+export const GET = withObservability('/api/analytics', _GET);

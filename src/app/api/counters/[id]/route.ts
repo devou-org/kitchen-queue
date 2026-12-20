@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { updateCounter, deleteCounter, getRestaurantBySlug } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
 async function resolveRestaurantId(request: NextRequest): Promise<string | null> {
   const admin = await requireAdmin(request);
@@ -18,7 +19,7 @@ async function resolveRestaurantId(request: NextRequest): Promise<string | null>
   return null;
 }
 
-export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function _PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const restaurantId = await resolveRestaurantId(request);
     if (!restaurantId) {
@@ -36,7 +37,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   }
 }
 
-export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function _DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const restaurantId = await resolveRestaurantId(request);
     if (!restaurantId) {
@@ -51,3 +52,6 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const PUT = withObservability('/api/counters/[id]', _PUT);
+export const DELETE = withObservability('/api/counters/[id]', _DELETE);

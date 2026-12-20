@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { reorderCategories, updateCategorySequence, getRestaurantBySlug } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const admin = await requireAdmin(request);
     if (!admin) {
@@ -48,3 +49,4 @@ export async function POST(request: NextRequest) {
   }
 }
 
+export const POST = withObservability('/api/categories/reorder', _POST);

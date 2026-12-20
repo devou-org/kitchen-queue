@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { expireOldOrders } from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
 
   // Vercel Cron jobs send a specific bearer token if configured, 
@@ -26,3 +27,5 @@ export async function GET(request: NextRequest) {
     }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/cron/expire-orders', _GET);

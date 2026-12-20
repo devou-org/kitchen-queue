@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { pool } from '@/lib/db';
 import { AuthTokenService } from '@/modules/auth/auth-token.service';
 import { emailService } from '@/modules/email/email.service';
+import { withObservability } from '@/lib/observability';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -9,12 +10,12 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
 };
 
-export async function OPTIONS() {
+async function _OPTIONS() {
   return new NextResponse(null, { status: 204, headers: corsHeaders });
 }
 
 // POST /api/auth/forgot-password - Trigger password reset OTP
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { email } = body;
@@ -67,3 +68,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const OPTIONS = withObservability('/api/auth/forgot-password', _OPTIONS);
+export const POST = withObservability('/api/auth/forgot-password', _POST);

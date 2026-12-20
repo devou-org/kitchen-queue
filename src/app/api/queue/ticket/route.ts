@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { QueueService } from '@/modules/queue/queue.service';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const restaurantId = searchParams.get('restaurantId');
@@ -24,7 +25,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
+async function _DELETE(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const restaurantId = searchParams.get('restaurantId');
@@ -41,3 +42,6 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/queue/ticket', _GET);
+export const DELETE = withObservability('/api/queue/ticket', _DELETE);

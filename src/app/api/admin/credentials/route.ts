@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import sql, { getRestaurantBySlug } from '@/lib/db';
 import { requireAdmin, verifyPassword, hashPassword } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   const admin = await requireAdmin(request);
   if (!admin || !admin.isAdmin) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function PUT(request: NextRequest) {
+async function _PUT(request: NextRequest) {
   const admin = await requireAdmin(request);
   if (!admin || !admin.isAdmin) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -118,3 +119,6 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ success: false, error: error.message || 'Failed to update credentials' }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/admin/credentials', _GET);
+export const PUT = withObservability('/api/admin/credentials', _PUT);

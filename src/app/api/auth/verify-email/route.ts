@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { AuthTokenService } from '@/modules/auth/auth-token.service';
+import { withObservability } from '@/lib/observability';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -7,12 +8,12 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
 };
 
-export async function OPTIONS() {
+async function _OPTIONS() {
   return new NextResponse(null, { status: 204, headers: corsHeaders });
 }
 
 // POST /api/auth/verify-email - Verify Email OTP
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { email, otp } = body;
@@ -63,3 +64,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const OPTIONS = withObservability('/api/auth/verify-email', _OPTIONS);
+export const POST = withObservability('/api/auth/verify-email', _POST);

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveRestaurantId } from '../../helper';
 import { deletePurchaseOrder } from '@/lib/inventory';
+import { withObservability } from '@/lib/observability';
 
-export async function DELETE(
+async function _DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -22,3 +23,4 @@ export async function DELETE(
   }
 }
 
+export const DELETE = withObservability('/api/inventory/purchases/[id]', _DELETE);

@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getRestaurantBySlug } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { TablesService } from '@/modules/tables/tables.service';
+import { withObservability } from '@/lib/observability';
 
-export async function PATCH(
+async function _PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -41,7 +42,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
+async function _DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -70,3 +71,6 @@ export async function DELETE(
     return NextResponse.json({ success: false, error: error.message || 'Failed to delete table' }, { status: 400 });
   }
 }
+
+export const PATCH = withObservability('/api/tables/[id]', _PATCH);
+export const DELETE = withObservability('/api/tables/[id]', _DELETE);

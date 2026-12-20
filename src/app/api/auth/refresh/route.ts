@@ -3,12 +3,13 @@ import { generateAccessToken, generateRefreshToken } from '@/lib/auth';
 import { jwtVerify } from 'jose';
 import sql from '@/lib/db';
 import { checkRestaurantOperatingHours } from '@/lib/operating-hours';
+import { withObservability } from '@/lib/observability';
 
 const JWT_SECRET = new TextEncoder().encode(
   process.env.JWT_SECRET || 'fallback-secret-change-in-production-32chars!!'
 );
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const refreshToken = request.cookies.get('refresh_token')?.value;
     const adminRefreshToken = request.cookies.get('admin_refresh_token')?.value;
@@ -308,4 +309,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'Failed to refresh token' }, { status: 500 });
   }
 }
- 
+
+export const POST = withObservability('/api/auth/refresh', _POST);

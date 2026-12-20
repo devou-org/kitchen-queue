@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth';
 import { getImageKitAuthParameters } from '@/lib/imagekit';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const admin = await requireAdmin(request);
     if (!admin) {
@@ -22,3 +23,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withObservability('/api/imagekit/auth', _GET);

@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyOTPToken, generateAccessToken, generateRefreshToken } from '@/lib/auth';
 import sql, { getUserByPhone, createUser } from '@/lib/db';
 import { validateOTP } from '@/lib/validators';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { code, otp_token } = body;
@@ -83,3 +84,4 @@ export async function POST(request: NextRequest) {
   }
 }
 
+export const POST = withObservability('/api/auth/verify-otp', _POST);

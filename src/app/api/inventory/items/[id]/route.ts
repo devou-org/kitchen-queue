@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveRestaurantId } from '../../helper';
 import { getInventoryItemById, updateInventoryItem } from '@/lib/inventory';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(
+async function _GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -25,7 +26,7 @@ export async function GET(
   }
 }
 
-export async function PUT(
+async function _PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -46,7 +47,7 @@ export async function PUT(
   }
 }
 
-export async function DELETE(
+async function _DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -65,3 +66,7 @@ export async function DELETE(
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/inventory/items/[id]', _GET);
+export const PUT = withObservability('/api/inventory/items/[id]', _PUT);
+export const DELETE = withObservability('/api/inventory/items/[id]', _DELETE);

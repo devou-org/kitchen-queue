@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getRestaurantBySlug, getLoyaltyTransactionsList } from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: Request) {
+async function _GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const slug = searchParams.get('slug');
@@ -41,3 +42,5 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: false, error: error.message || 'Server error' }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/admin/loyalty/transactions', _GET);

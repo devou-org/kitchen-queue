@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getRestaurantBySlug } from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const slug = searchParams.get('slug');
   const type = searchParams.get('type') || 'customer';
@@ -105,3 +106,5 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json(manifest);
 }
+
+export const GET = withObservability('/api/manifest', _GET);

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { AIRepository } from '@/modules/ai/ai.repository';
 import { getRestaurantBySlug } from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const slugHeader = request.headers.get('x-restaurant-slug');
     const { searchParams } = new URL(request.url);
@@ -38,3 +39,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withObservability('/api/ai/credits', _GET);

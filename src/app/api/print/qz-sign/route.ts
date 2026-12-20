@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { normalizePem } from '@/lib/qz-security';
+import { withObservability } from '@/lib/observability';
 
 function getPrivateKey(): string | null {
   if (process.env.QZ_PRIVATE_KEY) {
@@ -38,7 +39,7 @@ function signRequest(toSign: string): string {
   return signer.sign(privateKey, 'base64');
 }
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const toSign = searchParams.get('request');
@@ -56,7 +57,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const toSign = await request.text();
     if (!toSign) {
@@ -72,3 +73,6 @@ export async function POST(request: NextRequest) {
     return new NextResponse(err.message || 'Signing failed', { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/print/qz-sign', _GET);
+export const POST = withObservability('/api/print/qz-sign', _POST);

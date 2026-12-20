@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { AIRepository } from '@/modules/ai/ai.repository';
+import { withObservability } from '@/lib/observability';
 
-export async function GET() {
+async function _GET() {
   try {
     const config = await AIRepository.getGlobalConfig();
     const todayStr = new Date().toISOString().split('T')[0];
@@ -31,3 +32,5 @@ export async function GET() {
     );
   }
 }
+
+export const GET = withObservability('/api/ai/status', _GET);

@@ -12,6 +12,7 @@ import {
 } from '@/lib/escpos';
 import { generateBillTemplateHTML } from '@/lib/bill-template-html';
 import { pusherServer } from '@/lib/pusher';
+import { withObservability } from '@/lib/observability';
 
 async function resolveRestaurant(request: NextRequest, bodySlug?: string) {
   const admin = await requireAdmin(request);
@@ -31,7 +32,7 @@ async function resolveRestaurant(request: NextRequest, bodySlug?: string) {
   return null;
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { orderId, printerName, printerType, orderData, slug, isStation, isTest } = body;
@@ -192,3 +193,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withObservability('/api/print/bill', _POST);

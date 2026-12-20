@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getRestaurantWithModules, updateRestaurant, deleteRestaurant, setAllRestaurantModules, pool } from '@/lib/db';
 import { verifyToken } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
 async function requireSuperAdmin(request: NextRequest) {
   const token = request.cookies.get('super_admin_token')?.value
@@ -12,7 +13,7 @@ async function requireSuperAdmin(request: NextRequest) {
 }
 
 // GET /api/super-admin/restaurants/[id] — get restaurant + modules
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function _GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await requireSuperAdmin(request);
   if (!admin) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
 
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 }
 
 // PUT /api/super-admin/restaurants/[id] — update restaurant info + modules
-export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function _PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await requireSuperAdmin(request);
   if (!admin) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
 
@@ -149,7 +150,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 }
 
 // DELETE /api/super-admin/restaurants/[id] — delete restaurant
-export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function _DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const admin = await requireSuperAdmin(request);
   if (!admin) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
 
@@ -165,3 +166,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     return NextResponse.json({ success: false, error: 'Failed to delete restaurant' }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/super-admin/restaurants/[id]', _GET);
+export const PUT = withObservability('/api/super-admin/restaurants/[id]', _PUT);
+export const DELETE = withObservability('/api/super-admin/restaurants/[id]', _DELETE);

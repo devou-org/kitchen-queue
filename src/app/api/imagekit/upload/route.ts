@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth';
 import { uploadToImageKit } from '@/lib/imagekit';
+import { withObservability } from '@/lib/observability';
 
 // 250 KB in bytes (250 * 1024)
 const MAX_IMAGE_SIZE_BYTES = 250 * 1024;
@@ -13,7 +14,7 @@ const ALLOWED_IMAGE_TYPES = [
   'image/svg+xml',
 ];
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     // 1. Authentication Check (Restaurant Admin, Staff, or Super Admin)
     let admin = await requireAdmin(request);
@@ -98,3 +99,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withObservability('/api/imagekit/upload', _POST);

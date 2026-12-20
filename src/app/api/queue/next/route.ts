@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { advanceQueue, getRestaurantBySlug } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { pusherServer } from '@/lib/pusher';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const slug = request.headers.get('x-restaurant-slug') || 'demo';
     const restaurant = await getRestaurantBySlug(slug);
@@ -36,3 +37,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, border: false, error: error instanceof Error ? error.message : 'Failed to advance queue' }, { status: 400 });
   }
 }
+
+export const POST = withObservability('/api/queue/next', _POST);
