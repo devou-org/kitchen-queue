@@ -787,6 +787,7 @@ export default function OrderStatusTicketPage({ params }: { params: Promise<{ sl
             phone: restaurant.phone,
             primary_color: restaurant.primary_color,
             gst_number: restaurant.gst_number,
+            bill_footer_message: (restaurant as any).bill_footer_message,
           }}
           onClose={() => setShowBill(false)}
         />

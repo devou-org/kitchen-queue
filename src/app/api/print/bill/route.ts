@@ -84,10 +84,13 @@ export async function POST(request: NextRequest) {
       gst_number: restaurant.gst_number || undefined,
       primary_color: restaurant.primary_color || '#059669',
       timezone: restaurant.timezone || 'Asia/Kolkata',
+      bill_footer_message: restaurant.bill_footer_message || undefined,
     };
 
     const billData: BillPrintData = {
       restaurantName: restaurantInfo.name,
+      logoUrl: restaurantInfo.logo_url,
+      footerMessage: restaurantInfo.bill_footer_message,
       timezone: restaurant.timezone || 'Asia/Kolkata',
       address: restaurantInfo.address,
       phone: restaurantInfo.phone,

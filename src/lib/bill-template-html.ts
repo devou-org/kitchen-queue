@@ -9,6 +9,7 @@ export interface BillRestaurantInfo {
   gst_number?: string;
   primary_color?: string;
   timezone?: string;
+  bill_footer_message?: string | null;
 }
 
 export function formatInvoiceDate(dateStr?: string | Date, timezone: string = 'Asia/Kolkata'): string {
@@ -94,6 +95,7 @@ export function generateBillTemplateContentHTML(order: Order, restaurant?: BillR
 
   const header = `
     <div style="text-align:center;">
+      ${restaurant?.logo_url ? `<img src="${escapeHtml(restaurant.logo_url)}" alt="${escapeHtml(restName)}" style="max-width:72px;max-height:72px;width:auto;height:auto;object-fit:contain;margin:0 auto 6px;display:block;border-radius:6px;" />` : ''}
       <div style="font-size:20px;font-weight:700;">${escapeHtml(restName)}</div>
       ${addressLines}
       ${restaurant?.phone ? `<div>Tel: ${escapeHtml(restaurant.phone)}</div>` : ''}
@@ -149,6 +151,17 @@ export function generateBillTemplateContentHTML(order: Order, restaurant?: BillR
     ? `<div>Note: "${escapeHtml(order.notes.trim())}"</div>${dashed}`
     : '';
 
+  const customFooterLines = (restaurant?.bill_footer_message || '')
+    .split(/\r?\n/)
+    .map(s => s.trim())
+    .filter(Boolean);
+  const footerLines = customFooterLines.length > 0
+    ? customFooterLines
+    : ['Thank you for your visit!', 'We hope you enjoyed your meal.', 'Please visit us again!'];
+  const footerHtml = footerLines
+    .map((line, idx) => `<div${idx === 0 ? ' style="font-weight:700;"' : ''}>${escapeHtml(line)}</div>`)
+    .join('');
+
   return `
     <div class="bill-container" style="max-width:380px;margin:0 auto;padding:16px 12px;font-family:'Courier New',Courier,monospace;font-size:12px;line-height:1.4;background:#fff;color:#000;">
       ${header}
@@ -178,9 +191,7 @@ export function generateBillTemplateContentHTML(order: Order, restaurant?: BillR
       ${notesHtml}
 
       <div style="text-align:center;margin-top:10px;">
-        <div style="font-weight:700;">Thank you for your visit!</div>
-        <div>We hope you enjoyed your meal.</div>
-        <div>Please visit us again!</div>
+        ${footerHtml}
       </div>
     </div>
   `;
