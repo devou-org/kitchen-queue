@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pool } from '@/lib/db';
 import { verifyToken } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
 async function requireSuperAdmin(request: NextRequest) {
   const token = request.cookies.get('super_admin_token')?.value
@@ -12,7 +13,7 @@ async function requireSuperAdmin(request: NextRequest) {
 }
 
 // GET /api/super-admin/pricing - Fetch all SaaS plans and their pricing
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   const admin = await requireSuperAdmin(request);
   if (!admin) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -85,7 +86,7 @@ export async function GET(request: NextRequest) {
 }
 
 // PUT /api/super-admin/pricing - Update pricing for one or multiple plans
-export async function PUT(request: NextRequest) {
+async function _PUT(request: NextRequest) {
   const admin = await requireSuperAdmin(request);
   if (!admin) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -180,3 +181,6 @@ export async function PUT(request: NextRequest) {
     );
   }
 }
+
+export const GET = withObservability('/api/super-admin/pricing', _GET);
+export const PUT = withObservability('/api/super-admin/pricing', _PUT);

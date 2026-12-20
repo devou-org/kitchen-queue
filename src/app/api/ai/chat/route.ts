@@ -3,8 +3,9 @@ import { getRestaurantBySlug, pool } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { AIAnalystService } from '@/modules/ai/ai-analyst.service';
 import { AIRepository } from '@/modules/ai/ai.repository';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const slug = request.headers.get('x-restaurant-slug');
     if (!slug) {
@@ -60,7 +61,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const slug = request.headers.get('x-restaurant-slug');
     if (!slug) {
@@ -105,7 +106,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function DELETE(request: NextRequest) {
+async function _DELETE(request: NextRequest) {
   try {
     const slug = request.headers.get('x-restaurant-slug');
     if (!slug) return NextResponse.json({ success: false, error: 'Restaurant slug required' }, { status: 400 });
@@ -130,3 +131,7 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ success: false, error: error.message || 'Failed to delete chat session' }, { status: 500 });
   }
 }
+
+export const POST = withObservability('/api/ai/chat', _POST);
+export const GET = withObservability('/api/ai/chat', _GET);
+export const DELETE = withObservability('/api/ai/chat', _DELETE);

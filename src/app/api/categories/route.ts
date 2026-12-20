@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCategories, createCategory, deleteCategory, getRestaurantBySlug } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
 async function resolveRestaurantId(request: NextRequest): Promise<string | undefined> {
   const headerSlug = request.headers.get('x-restaurant-slug');
@@ -38,7 +39,7 @@ async function resolveRestaurantId(request: NextRequest): Promise<string | undef
   return undefined;
 }
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const restaurantId = await resolveRestaurantId(request);
 
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const admin = await requireAdmin(request);
     if (!admin) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -87,7 +88,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function DELETE(request: NextRequest) {
+async function _DELETE(request: NextRequest) {
   try {
     const admin = await requireAdmin(request);
     if (!admin) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -120,3 +121,7 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ success: false, error: error?.message || 'Failed to delete category' }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/categories', _GET);
+export const POST = withObservability('/api/categories', _POST);
+export const DELETE = withObservability('/api/categories', _DELETE);

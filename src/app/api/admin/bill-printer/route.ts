@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import sql, { getRestaurantBySlug, updateRestaurantBillPrinter } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
 async function resolveRestaurant(request: NextRequest) {
   const admin = await requireAdmin(request);
@@ -20,7 +21,7 @@ async function resolveRestaurant(request: NextRequest) {
   return null;
 }
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const restaurant = await resolveRestaurant(request);
     if (!restaurant) {
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function PUT(request: NextRequest) {
+async function _PUT(request: NextRequest) {
   try {
     const restaurant = await resolveRestaurant(request);
     if (!restaurant) {
@@ -74,3 +75,6 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/admin/bill-printer', _GET);
+export const PUT = withObservability('/api/admin/bill-printer', _PUT);

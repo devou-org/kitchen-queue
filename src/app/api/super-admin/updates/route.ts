@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import sql from '@/lib/db';
 import { verifyToken } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
 async function requireSuperAdmin(request: NextRequest) {
   const token = request.cookies.get('super_admin_token')?.value
@@ -12,7 +13,7 @@ async function requireSuperAdmin(request: NextRequest) {
 }
 
 // GET /api/super-admin/updates — list all updates (published and drafts)
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   const admin = await requireSuperAdmin(request);
   if (!admin) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -41,7 +42,7 @@ export async function GET(request: NextRequest) {
 }
 
 // POST /api/super-admin/updates — create a new update
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   const admin = await requireSuperAdmin(request);
   if (!admin) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -91,3 +92,5 @@ export async function POST(request: NextRequest) {
   }
 }
 
+export const GET = withObservability('/api/super-admin/updates', _GET);
+export const POST = withObservability('/api/super-admin/updates', _POST);

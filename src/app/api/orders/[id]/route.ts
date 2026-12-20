@@ -5,10 +5,11 @@ import { verifyToken, requireAdmin, getAuthContext } from '@/lib/auth';
 import { pusherServer } from '@/lib/pusher';
 import { validatePhone } from '@/lib/validators';
 import { autoQueueAndBroadcastKot } from '@/lib/kot-auto-print';
+import { withObservability } from '@/lib/observability';
 
 const CUSTOMER_ADDABLE_STATUSES = ['PENDING', 'PREPARING', 'READY', 'SERVED'];
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function _GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const slug = request.headers.get('x-restaurant-slug') || 'demo';
     const restaurant = await getRestaurantBySlug(slug);
@@ -53,7 +54,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
 }
 
-export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function _PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const slug = request.headers.get('x-restaurant-slug') || 'demo';
     const restaurant = await getRestaurantBySlug(slug);
@@ -389,4 +390,6 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   }
 }
 
+export const GET = withObservability('/api/orders/[id]', _GET);
+export const PUT = withObservability('/api/orders/[id]', _PUT);
 export const PATCH = PUT;

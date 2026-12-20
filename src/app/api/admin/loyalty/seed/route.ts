@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { sql, getRestaurantBySlug, getOrCreateCustomerLoyaltyByPhone, createLoyaltyReward } from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(request: Request) {
+async function _POST(request: Request) {
   try {
     const body = await request.json();
     const { slug } = body;
@@ -100,3 +101,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: error.message || 'Server error' }, { status: 500 });
   }
 }
+
+export const POST = withObservability('/api/admin/loyalty/seed', _POST);

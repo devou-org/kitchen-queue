@@ -3,6 +3,7 @@ import { getProducts, getProductById, updateProduct, softDeleteProduct, getResta
 import { requireAdmin } from '@/lib/auth';
 import { calculateProductStatus } from '@/lib/validators';
 import { pusherServer } from '@/lib/pusher';
+import { withObservability } from '@/lib/observability';
 
 async function resolveRestaurant(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -39,7 +40,7 @@ async function resolveRestaurant(request: NextRequest) {
   return await getRestaurantBySlug('demo');
 }
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function _GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const restaurant = await resolveRestaurant(request);
     
@@ -57,7 +58,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
 }
 
-export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function _PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const restaurant = await resolveRestaurant(request);
     
@@ -133,7 +134,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   }
 }
 
-export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function _DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const restaurant = await resolveRestaurant(request);
     
@@ -156,3 +157,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     return NextResponse.json({ success: false, error: 'Failed to delete product' }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/products/[id]', _GET);
+export const PUT = withObservability('/api/products/[id]', _PUT);
+export const DELETE = withObservability('/api/products/[id]', _DELETE);

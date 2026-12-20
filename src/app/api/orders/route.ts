@@ -4,8 +4,9 @@ import { verifyToken, requireAdmin } from '@/lib/auth';
 import { validatePhone } from '@/lib/validators';
 import { pusherServer } from '@/lib/pusher';
 import { autoQueueAndBroadcastKot } from '@/lib/kot-auto-print';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const slug = request.headers.get('x-restaurant-slug') || 'demo';
     const restaurant = await getRestaurantBySlug(slug);
@@ -65,7 +66,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const slug = request.headers.get('x-restaurant-slug') || 'demo';
     const restaurant = await getRestaurantBySlug(slug);
@@ -357,3 +358,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: message }, { status: 400 });
   }
 }
+
+export const GET = withObservability('/api/orders', _GET);
+export const POST = withObservability('/api/orders', _POST);

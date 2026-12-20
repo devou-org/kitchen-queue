@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { resolveRestaurantId } from '../helper';
 import { pool } from '@/lib/db';
 import { ensureDefaultCategoriesAndUnits } from '@/lib/inventory';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const restaurantId = await resolveRestaurantId(request);
     if (!restaurantId) {
@@ -22,3 +23,5 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/inventory/units', _GET);

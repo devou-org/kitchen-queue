@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { QueueService } from '@/modules/queue/queue.service';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   try {
     const { queueId, statusEnum, restaurantId } = await req.json();
 
@@ -16,3 +17,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const POST = withObservability('/api/admin/queue/update', _POST);

@@ -7,8 +7,9 @@ import {
   updateLoyaltyReward, 
   deleteLoyaltyReward 
 } from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: Request) {
+async function _GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const slug = searchParams.get('slug');
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function _POST(request: Request) {
   try {
     const { admin } = await getAuthContext(request);
     if (!admin) {
@@ -88,7 +89,7 @@ export async function POST(request: Request) {
   }
 }
 
-export async function PUT(request: Request) {
+async function _PUT(request: Request) {
   try {
     const { admin } = await getAuthContext(request);
     if (!admin) {
@@ -122,7 +123,7 @@ export async function PUT(request: Request) {
   }
 }
 
-export async function DELETE(request: Request) {
+async function _DELETE(request: Request) {
   try {
     const { admin } = await getAuthContext(request);
     if (!admin) {
@@ -149,3 +150,8 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ success: false, error: error.message || 'Server error' }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/admin/loyalty/rewards', _GET);
+export const POST = withObservability('/api/admin/loyalty/rewards', _POST);
+export const PUT = withObservability('/api/admin/loyalty/rewards', _PUT);
+export const DELETE = withObservability('/api/admin/loyalty/rewards', _DELETE);

@@ -3,8 +3,9 @@ import { generateOTP, generateOTPToken, sendOTPviaSMS } from '@/lib/auth';
 import { validatePhone } from '@/lib/validators';
 import { getRestaurantBySlug } from '@/lib/db';
 import sql from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { phone } = body;
@@ -85,3 +86,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'Failed to send OTP' }, { status: 500 });
   }
 }
+
+export const POST = withObservability('/api/auth/send-otp', _POST);

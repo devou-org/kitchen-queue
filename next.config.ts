@@ -8,6 +8,7 @@ const withPWA = withPWAInit({
 });
 
 const nextConfig: NextConfig = {
+  serverExternalPackages: ['prom-client', 'winston', 'winston-loki'],
   turbopack: {
     resolveAlias: {
       lna: 'qz-lna',

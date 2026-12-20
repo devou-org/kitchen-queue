@@ -10,6 +10,7 @@ import sql, {
 import { requireAdmin } from '@/lib/auth';
 import { buildKotEscposBuffer, KotPrintData } from '@/lib/escpos';
 import { pusherServer } from '@/lib/pusher';
+import { withObservability } from '@/lib/observability';
 
 async function resolveRestaurant(request: NextRequest, bodySlug?: string) {
   const admin = await requireAdmin(request);
@@ -29,7 +30,7 @@ async function resolveRestaurant(request: NextRequest, bodySlug?: string) {
   return null;
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { orderId, counterName, printerName, orderData, separateSlips, slug, isStation, isTest } = body;
@@ -449,3 +450,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withObservability('/api/print/kot', _POST);

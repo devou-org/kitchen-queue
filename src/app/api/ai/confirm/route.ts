@@ -6,8 +6,9 @@ import { FinanceService } from '@/modules/finance/finance.service';
 import { createCategory, deleteCategory } from '@/lib/db';
 import { updateIngredientStock } from '@/modules/inventory/inventory.service';
 import { classifyAIError, AIAgentError } from '@/modules/ai/errors/ai-error-handler';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const auth = await AIAccessControlService.resolveRequestAuth(request);
     if (auth.errorResponse || !auth.restaurantId) {
@@ -113,3 +114,4 @@ export async function POST(request: NextRequest) {
   }
 }
 
+export const POST = withObservability('/api/ai/confirm', _POST);

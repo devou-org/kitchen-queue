@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import sql from '@/lib/db';
 import { verifyToken } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
 async function requireSuperAdmin(request: NextRequest) {
   const token = request.cookies.get('super_admin_token')?.value
@@ -11,7 +12,7 @@ async function requireSuperAdmin(request: NextRequest) {
   return payload;
 }
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   const admin = await requireSuperAdmin(request);
   if (!admin) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -128,7 +129,7 @@ export async function GET(request: NextRequest) {
 }
 
 // POST /api/super-admin/billing/adjustment — allow Super Admin to add adjustments
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   const admin = await requireSuperAdmin(request);
   if (!admin) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -151,7 +152,7 @@ export async function POST(request: NextRequest) {
 }
 
 // PUT /api/super-admin/billing - mark statement as paid
-export async function PUT(request: NextRequest) {
+async function _PUT(request: NextRequest) {
   const admin = await requireSuperAdmin(request);
   if (!admin) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
@@ -183,3 +184,7 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/super-admin/billing', _GET);
+export const POST = withObservability('/api/super-admin/billing', _POST);
+export const PUT = withObservability('/api/super-admin/billing', _PUT);

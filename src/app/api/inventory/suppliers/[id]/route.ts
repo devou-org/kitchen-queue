@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveRestaurantId } from '../../helper';
 import { updateSupplier } from '@/lib/inventory';
+import { withObservability } from '@/lib/observability';
 
-export async function PUT(
+async function _PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -22,3 +23,5 @@ export async function PUT(
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const PUT = withObservability('/api/inventory/suppliers/[id]', _PUT);

@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyPassword, generateAccessToken } from '@/lib/auth';
 import { getStaffByEmail, getRestaurantById } from '@/lib/db';
 import { checkRestaurantOperatingHours } from '@/lib/operating-hours';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { email, password } = body;
@@ -82,3 +83,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'Login failed' }, { status: 500 });
   }
 }
+
+export const POST = withObservability('/api/auth/staff-login', _POST);

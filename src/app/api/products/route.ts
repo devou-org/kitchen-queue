@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getProducts, createProduct, getRestaurantBySlug } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { calculateProductStatus } from '@/lib/validators';
+import { withObservability } from '@/lib/observability';
 
 async function resolveRestaurant(request: NextRequest) {
   const { searchParams } = new URL(request.url);
@@ -38,7 +39,7 @@ async function resolveRestaurant(request: NextRequest) {
   return await getRestaurantBySlug('demo');
 }
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const restaurant = await resolveRestaurant(request);
     
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const restaurant = await resolveRestaurant(request);
     
@@ -124,3 +125,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'Failed to create product' }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/products', _GET);
+export const POST = withObservability('/api/products', _POST);

@@ -5,6 +5,7 @@ import { SubscriptionService, SaaSProductId, SaaSPlanTier, BillingCycle } from '
 import { AuthTokenService } from '@/modules/auth/auth-token.service';
 import { emailService } from '@/modules/email/email.service';
 import { QueueService } from '@/modules/queue/queue.service';
+import { withObservability } from '@/lib/observability';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -13,7 +14,7 @@ const corsHeaders = {
 };
 
 // Handle OPTIONS for CORS preflight
-export async function OPTIONS() {
+async function _OPTIONS() {
   return new NextResponse(null, {
     status: 204,
     headers: corsHeaders,
@@ -34,7 +35,7 @@ function slugify(text: string): string {
 }
 
 // POST /api/public/restaurants - Public Onboarding API (No auth/token required)
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const body = await request.json();
     const {
@@ -367,3 +368,5 @@ export async function POST(request: NextRequest) {
   }
 }
 
+export const OPTIONS = withObservability('/api/public/restaurants', _OPTIONS);
+export const POST = withObservability('/api/public/restaurants', _POST);

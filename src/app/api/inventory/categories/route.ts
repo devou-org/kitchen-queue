@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { resolveRestaurantId } from '../helper';
 import { pool } from '@/lib/db';
 import { ensureDefaultCategoriesAndUnits } from '@/lib/inventory';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const restaurantId = await resolveRestaurantId(request);
     if (!restaurantId) {
@@ -23,7 +24,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const restaurantId = await resolveRestaurantId(request);
     if (!restaurantId) {
@@ -50,7 +51,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function PATCH(request: NextRequest) {
+async function _PATCH(request: NextRequest) {
   try {
     const restaurantId = await resolveRestaurantId(request);
     if (!restaurantId) {
@@ -93,7 +94,7 @@ export async function PATCH(request: NextRequest) {
   }
 }
 
-export async function DELETE(request: NextRequest) {
+async function _DELETE(request: NextRequest) {
   try {
     const restaurantId = await resolveRestaurantId(request);
     if (!restaurantId) {
@@ -137,3 +138,8 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/inventory/categories', _GET);
+export const POST = withObservability('/api/inventory/categories', _POST);
+export const PATCH = withObservability('/api/inventory/categories', _PATCH);
+export const DELETE = withObservability('/api/inventory/categories', _DELETE);
