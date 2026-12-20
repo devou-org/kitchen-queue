@@ -36,6 +36,7 @@ export async function GET(request: NextRequest) {
         menu_layout: restaurant.menu_layout || 'LIST',
         menu_title: restaurant.menu_title || "Today's Specials",
         menu_description: restaurant.menu_description || "Hand-curated coastal delicacies prepared with traditional recipes.",
+        bill_footer_message: restaurant.bill_footer_message || null,
         address: restaurant.address,
         phone: restaurant.phone,
         timezone: restaurant.timezone,
