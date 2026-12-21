@@ -481,36 +481,42 @@ export function TableCard({
           )}
 
           {/* Quick Unmerge Button for Merged Tables */}
-          {!isMergeSelectionMode && isMerged && onUnmerge && (joinedCardPosition !== 'left') && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onUnmerge(table);
-              }}
-              title="Unmerge table"
-              style={{
-                padding: '6px',
-                borderRadius: '8px',
-                border: '1px solid #FEE2E2',
-                background: '#FEF2F2',
-                color: '#DC2626',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                transition: 'all 0.15s ease'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = '#FEE2E2';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = '#FEF2F2';
-              }}
-            >
-              <Unlink size={16} />
-            </button>
-          )}
+          {!isMergeSelectionMode && isMerged && onUnmerge && (joinedCardPosition !== 'left') && (() => {
+            const isRunning = isOccupied || activeOrders.length > 0;
+            return (
+              <button
+                type="button"
+                disabled={isRunning}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (isRunning) return;
+                  onUnmerge(table);
+                }}
+                title={isRunning ? 'Cannot unmerge while table is running' : 'Unmerge table'}
+                style={{
+                  padding: '6px',
+                  borderRadius: '8px',
+                  border: isRunning ? '1px solid #E2E8F0' : '1px solid #FEE2E2',
+                  background: isRunning ? '#F1F5F9' : '#FEF2F2',
+                  color: isRunning ? '#94A3B8' : '#DC2626',
+                  cursor: isRunning ? 'not-allowed' : 'pointer',
+                  opacity: isRunning ? 0.65 : 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transition: 'all 0.15s ease'
+                }}
+                onMouseEnter={(e) => {
+                  if (!isRunning) e.currentTarget.style.background = '#FEE2E2';
+                }}
+                onMouseLeave={(e) => {
+                  if (!isRunning) e.currentTarget.style.background = '#FEF2F2';
+                }}
+              >
+                <Unlink size={16} />
+              </button>
+            );
+          })()}
 
           {/* 3-Dots More Options Menu (Hidden during merge mode and on joined sub-cards) */}
           {!isMergeSelectionMode && !joinedCardPosition && (

@@ -388,6 +388,13 @@ export default function AdminTablesPage() {
   };
 
   const handleUnmergeTable = (table: RestaurantTable) => {
+    const isRunning =
+      table.status === 'OCCUPIED' ||
+      Boolean(table.active_orders && table.active_orders.length > 0);
+    if (isRunning) {
+      toast.error('Cannot unmerge while table is running. Close the order first.');
+      return;
+    }
     setTableToUnmerge(table);
   };
 
@@ -1064,34 +1071,48 @@ export default function AdminTablesPage() {
                           <Merge size={14} />
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setTableToUnmerge(leadTable);
-                          }}
-                          title="Unmerge table"
-                          style={{
-                            padding: '4px 6px',
-                            borderRadius: '6px',
-                            border: '1px solid #FEE2E2',
-                            background: '#FEF2F2',
-                            color: '#DC2626',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            transition: 'all 0.15s ease',
-                          }}
-                          onMouseEnter={(e) => {
-                            e.currentTarget.style.background = '#FEE2E2';
-                          }}
-                          onMouseLeave={(e) => {
-                            e.currentTarget.style.background = '#FEF2F2';
-                          }}
-                        >
-                          <Unlink size={14} />
-                        </button>
+                        {(() => {
+                          const isGroupRunning =
+                            hasActiveOrders ||
+                            group.groupTables.some((t: RestaurantTable) => t.status === 'OCCUPIED');
+                          return (
+                            <button
+                              type="button"
+                              disabled={isGroupRunning}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (isGroupRunning) return;
+                                setTableToUnmerge(leadTable);
+                              }}
+                              title={
+                                isGroupRunning
+                                  ? 'Cannot unmerge while table is running'
+                                  : 'Unmerge table'
+                              }
+                              style={{
+                                padding: '4px 6px',
+                                borderRadius: '6px',
+                                border: isGroupRunning ? '1px solid #E2E8F0' : '1px solid #FEE2E2',
+                                background: isGroupRunning ? '#F1F5F9' : '#FEF2F2',
+                                color: isGroupRunning ? '#94A3B8' : '#DC2626',
+                                cursor: isGroupRunning ? 'not-allowed' : 'pointer',
+                                opacity: isGroupRunning ? 0.65 : 1,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                transition: 'all 0.15s ease',
+                              }}
+                              onMouseEnter={(e) => {
+                                if (!isGroupRunning) e.currentTarget.style.background = '#FEE2E2';
+                              }}
+                              onMouseLeave={(e) => {
+                                if (!isGroupRunning) e.currentTarget.style.background = '#FEF2F2';
+                              }}
+                            >
+                              <Unlink size={14} />
+                            </button>
+                          );
+                        })()}
                       </div>
                     )}
                   </div>
