@@ -1,3 +1,5 @@
+import type { AIToolMetadata } from '../ai-module.interface';
+
 export const INVENTORY_TOOLS_DECLARATIONS = [
   {
     name: 'getInventorySummary',
@@ -28,3 +30,33 @@ export const INVENTORY_TOOLS_DECLARATIONS = [
     },
   },
 ];
+
+export const INVENTORY_TOOL_METADATA: Record<string, AIToolMetadata> = {
+  getInventorySummary: {
+    examples: [
+      'Give me an overview of product stock status',
+      'Kitne menu items low stock ya out of stock hain?',
+      'Inventory summary dikhao',
+      'How many active items are available vs out of stock?',
+    ],
+    notFor: 'Do not use for raw ingredient stock quantities.',
+  },
+  listLowStockIngredients: {
+    examples: [
+      'Which raw ingredients are low in stock or finished?',
+      'Kaunsa raw material kam hai kitchen mein?',
+      'List ingredients that need restocking today',
+      'Out of stock ingredients dikhao',
+    ],
+    notFor: 'Do not use for finished menu dish prices or sales.',
+  },
+  updateIngredientStock: {
+    examples: [
+      'Set Chicken Breast stock to 25 kg',
+      'Paneer ka stock 15 update karo',
+      'Update cooking oil inventory quantity to 40',
+      'Restock Basmati Rice to 50',
+    ],
+    notFor: 'Do not use for updating menu product prices or product stock.',
+  },
+};

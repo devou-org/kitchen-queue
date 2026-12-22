@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCounters, createCounter, getRestaurantBySlug } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
 async function resolveRestaurantId(request: NextRequest): Promise<string | null> {
   const admin = await requireAdmin(request);
@@ -18,7 +19,7 @@ async function resolveRestaurantId(request: NextRequest): Promise<string | null>
   return null;
 }
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const restaurantId = await resolveRestaurantId(request);
     if (!restaurantId) {
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const restaurantId = await resolveRestaurantId(request);
     if (!restaurantId) {
@@ -52,3 +53,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/counters', _GET);
+export const POST = withObservability('/api/counters', _POST);

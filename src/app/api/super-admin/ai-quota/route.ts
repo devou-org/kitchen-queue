@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { AIRepository } from '@/modules/ai/ai.repository';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const overview = await AIRepository.getSuperAdminOverview();
     return NextResponse.json({
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function PUT(request: NextRequest) {
+async function _PUT(request: NextRequest) {
   try {
     const body = await request.json();
     const { model, rpm_limit, tpm_limit, rpd_limit, max_output_tokens, tokens_per_credit, is_enabled } = body;
@@ -45,3 +46,6 @@ export async function PUT(request: NextRequest) {
     );
   }
 }
+
+export const GET = withObservability('/api/super-admin/ai-quota', _GET);
+export const PUT = withObservability('/api/super-admin/ai-quota', _PUT);

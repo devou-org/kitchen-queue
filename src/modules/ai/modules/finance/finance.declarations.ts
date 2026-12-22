@@ -1,3 +1,5 @@
+import type { AIToolMetadata } from '../ai-module.interface';
+
 export const FINANCE_TOOLS_DECLARATIONS = [
   {
     name: 'getFinanceSummary',
@@ -70,4 +72,52 @@ export const FINANCE_TOOLS_DECLARATIONS = [
     },
   },
 ];
+
+export const FINANCE_TOOL_METADATA: Record<string, AIToolMetadata> = {
+  getFinanceSummary: {
+    examples: [
+      'Why is our net profit down this month?',
+      'Is mahine ka net profit, expenses aur margin kitna hai?',
+      'Show total COGS, operating overhead, and tax liability',
+      'Give me P&L summary for the last 30 days',
+    ],
+    notFor: 'Do not use for individual ledger rows or dish-level sales.',
+  },
+  listFinanceTransactions: {
+    examples: [
+      'Show all expense transactions this week',
+      'Petty cash aur income ledger dikhao',
+      'List recent UPI or cash ledger entries',
+      'Filter finance transactions for Utilities',
+    ],
+    notFor: 'Do not use for aggregated profit margin.',
+  },
+  getTillReconciliation: {
+    examples: [
+      'Check cash till reconciliation for today',
+      'Aaj ka cash drawer aur till hisaab dikhao',
+      'Compare system cash sales vs cash expenses in the till',
+      'Is there any cash shortage in yesterday till?',
+    ],
+    notFor: 'Do not use for monthly P&L or UPI totals.',
+  },
+  createExpense: {
+    examples: [
+      'Add an expense for electricity ₹1000',
+      'Salary 3000 aur gas bill 1200 ka kharcha add karo',
+      'Record a petty cash expense of ₹500 for cleaning supplies',
+      'Log maintenance expense ₹2500 paid via UPI',
+    ],
+    notFor: 'Do not use for reading expense totals.',
+  },
+  deleteExpense: {
+    examples: [
+      'Delete expense transaction by ID',
+      'Galat add hua kharcha delete karo',
+      'Remove manual expense entry from ledger',
+      'Delete petty cash expense record',
+    ],
+    notFor: 'Do not use for deleting menu products or orders.',
+  },
+};
 

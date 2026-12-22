@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { AIService } from '@/modules/ai/ai.service';
 import { pool } from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { restaurant_id, slug, image } = body;
@@ -63,3 +64,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withObservability('/api/ai/upload-menu', _POST);

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getRestaurantBySlug, getRestaurantModules } from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -9,7 +10,7 @@ export const revalidate = 0;
  * Returns current tenant's public info (id, name, slug, logo_url).
  * The restaurant is resolved from x-restaurant-slug injected by middleware.
  */
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const slug = request.headers.get('x-restaurant-slug') || 'demo';
     const restaurant = await getRestaurantBySlug(slug);
@@ -36,6 +37,7 @@ export async function GET(request: NextRequest) {
         menu_layout: restaurant.menu_layout || 'LIST',
         menu_title: restaurant.menu_title || "Today's Specials",
         menu_description: restaurant.menu_description || "Hand-curated coastal delicacies prepared with traditional recipes.",
+        bill_footer_message: restaurant.bill_footer_message || null,
         address: restaurant.address,
         phone: restaurant.phone,
         timezone: restaurant.timezone,
@@ -75,3 +77,4 @@ export async function GET(request: NextRequest) {
   }
 }
 
+export const GET = withObservability('/api/restaurant', _GET);

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { pool } from '@/lib/db';
 import { BillingService } from '@/modules/billing/billing.service';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
 
   // Vercel Cron jobs auth check
@@ -93,3 +94,5 @@ export async function GET(request: NextRequest) {
     client.release();
   }
 }
+
+export const GET = withObservability('/api/cron/process-monthly-billing', _GET);

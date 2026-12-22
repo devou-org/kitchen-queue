@@ -12,6 +12,7 @@
  */
 
 import { KotPrintData } from './escpos';
+import { imageUrlToEscposRaster, injectEscposLogoIntoBillBytes } from './escpos-logo';
 import { generateThermalReceiptHtml } from './thermal-receipt-html';
 import { generateBillTemplateHTML } from './bill-template-html';
 import {
@@ -1502,16 +1503,35 @@ async function executePrintUnifiedBill(options: UnifiedBillPrintOptions): Promis
   const ticketNumber = options.ticketNumber || billData?.ticketNumber || orderData?.ticket_number || '';
 
   // Convert base64 to Uint8Array if provided
+  let effBase64Bytes = base64Bytes;
   let rawBytes: Uint8Array | null = null;
-  if (base64Bytes) {
+  if (effBase64Bytes) {
     try {
-      const binaryString = atob(base64Bytes);
+      const binaryString = atob(effBase64Bytes);
       const len = binaryString.length;
       rawBytes = new Uint8Array(len);
       for (let i = 0; i < len; i++) {
         rawBytes[i] = binaryString.charCodeAt(i);
       }
     } catch { }
+  }
+
+  // Inject ESC/POS GS v 0 restaurant logo at the top of the bill if logoUrl is available
+  const billLogoUrl = billData?.logoUrl || orderData?.logo_url || orderData?.restaurant_logo;
+  if (rawBytes && billLogoUrl && !forceBrowser) {
+    try {
+      const logoBytes = await imageUrlToEscposRaster(billLogoUrl);
+      if (logoBytes && logoBytes.length > 0) {
+        rawBytes = injectEscposLogoIntoBillBytes(rawBytes, logoBytes);
+        let bin = '';
+        for (let i = 0; i < rawBytes.length; i++) {
+          bin += String.fromCharCode(rawBytes[i]);
+        }
+        effBase64Bytes = btoa(bin);
+      }
+    } catch {
+      // Non-fatal: continue printing bill without logo if image fetch/CORS fails
+    }
   }
 
   const effType = (printerType || (typeof window !== 'undefined' ? localStorage.getItem('qdine_bill_printer_type') : null) || 'DEFAULT').toUpperCase();
@@ -1528,8 +1548,8 @@ async function executePrintUnifiedBill(options: UnifiedBillPrintOptions): Promis
     const preferredType = typeof window !== 'undefined' ? localStorage.getItem('qdine_preferred_printer_type') : null;
 
     // Check if RawBT is explicitly preferred on Android
-    if (preferredType === 'rawbt' && base64Bytes) {
-      const sent = printViaRawBt(base64Bytes);
+    if (preferredType === 'rawbt' && effBase64Bytes) {
+      const sent = printViaRawBt(effBase64Bytes);
       if (sent) {
         return {
           success: true,
@@ -1605,9 +1625,9 @@ async function executePrintUnifiedBill(options: UnifiedBillPrintOptions): Promis
     }
 
     // 3. NETWORK MODE: Print to IP via QZ Tray TCP socket
-    if (effType === 'NETWORK' && effAddress && base64Bytes) {
+    if (effType === 'NETWORK' && effAddress && effBase64Bytes) {
       try {
-        const qzResult = await printRawEscposViaQz(effAddress, base64Bytes);
+        const qzResult = await printRawEscposViaQz(effAddress, effBase64Bytes);
         if (qzResult.success) {
           return {
             success: true,
@@ -1622,7 +1642,7 @@ async function executePrintUnifiedBill(options: UnifiedBillPrintOptions): Promis
 
     // 4. QZ TRAY or DEFAULT SYSTEM MODE: Print via local QZ Tray spooler to target printer (skip on Android and when QZ is closed)
     const isAndroidBill = typeof window !== 'undefined' && /android/i.test(navigator.userAgent);
-    const wantsQzBill = !isAndroidBill && Boolean(base64Bytes) && (
+    const wantsQzBill = !isAndroidBill && Boolean(effBase64Bytes) && (
       effType === 'QZ_TRAY' ||
       effType === 'NETWORK' ||
       Boolean(effAddress) ||
@@ -1632,7 +1652,7 @@ async function executePrintUnifiedBill(options: UnifiedBillPrintOptions): Promis
     if (wantsQzBill) {
       try {
         const qzTarget = effAddress || printerName || 'POS-80C';
-        const qzResult = await printRawEscposViaQz(qzTarget, base64Bytes!);
+        const qzResult = await printRawEscposViaQz(qzTarget, effBase64Bytes!);
         if (qzResult.success) {
           return {
             success: true,
@@ -1678,7 +1698,7 @@ async function executePrintUnifiedBill(options: UnifiedBillPrintOptions): Promis
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               printerName,
-              base64Bytes,
+              base64Bytes: effBase64Bytes,
               docName: `Bill #${ticketNumber || ''}`,
             }),
             signal: controller.signal,
@@ -1727,6 +1747,7 @@ async function executePrintUnifiedBill(options: UnifiedBillPrintOptions): Promis
       phone: billData?.phone || billData?.restaurantPhone || orderData.restaurant_phone,
       gst_number: billData?.gstNumber || orderData.restaurant_gst || orderData.gst_number,
       primary_color: billData?.primaryColor || orderData.primary_color,
+      bill_footer_message: billData?.footerMessage || orderData.bill_footer_message,
     });
   }
 

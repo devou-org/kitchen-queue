@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { getAuthContext } from '@/lib/auth';
 import { getRestaurantBySlug, redeemLoyaltyReward } from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(request: Request) {
+async function _POST(request: Request) {
   try {
     const body = await request.json();
     const { slug, phone, reward_id, order_id } = body;
@@ -23,3 +24,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: error.message || 'Server error' }, { status: 500 });
   }
 }
+
+export const POST = withObservability('/api/admin/loyalty/redeem', _POST);

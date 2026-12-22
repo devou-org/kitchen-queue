@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/auth';
 import { getUserByPhone } from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const authHeader = request.headers.get('Authorization')?.replace('Bearer ', '');
     const cookieToken = request.cookies.get('auth_token')?.value;
@@ -35,3 +36,5 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'Failed to fetch user' }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/users/me', _GET);

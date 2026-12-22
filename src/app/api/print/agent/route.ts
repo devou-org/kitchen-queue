@@ -8,6 +8,7 @@ import {
   completePrintJob,
 } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
 let hasWarnedSecret = false;
 function warnSecretMissingOnce() {
@@ -33,7 +34,7 @@ async function resolveRestaurant(request: NextRequest) {
  * - Used by hub to fetch pending print jobs - Requires admin/staff auth
  * - Used by print station to fetch large print job payload - Requires admin/staff auth
  */
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const restaurant = await resolveRestaurant(request);
     if (!restaurant) {
@@ -121,7 +122,7 @@ export async function GET(request: NextRequest) {
  * - Heartbeat from agent (Requires x-print-agent-secret)
  * - Complete job from agent or hub (Requires admin/staff auth)
  */
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { slug, action, jobId, printerName } = body;
@@ -165,3 +166,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/print/agent', _GET);
+export const POST = withObservability('/api/print/agent', _POST);

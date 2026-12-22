@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getOrdersByPhonePaginated, getRestaurantBySlug } from '@/lib/db';
 import { verifyToken } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const slug = request.headers.get('x-restaurant-slug') || 'demo';
     const restaurant = await getRestaurantBySlug(slug);
@@ -41,3 +42,5 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'Failed to fetch history' }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/orders/history', _GET);

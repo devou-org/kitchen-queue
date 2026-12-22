@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyPassword, generateAccessToken } from '@/lib/auth';
 import { getAdminByEmail } from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { email, password } = body;
@@ -56,3 +57,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'Login failed' }, { status: 500 });
   }
 }
+
+export const POST = withObservability('/api/super-admin/login', _POST);

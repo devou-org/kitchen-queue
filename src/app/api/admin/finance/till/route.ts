@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getRestaurantBySlug } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { FinanceService } from '@/modules/finance/finance.service';
+import { withObservability } from '@/lib/observability';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const slug = request.nextUrl.searchParams.get('slug') || request.headers.get('x-restaurant-slug') || 'demo';
     const restaurant = await getRestaurantBySlug(slug);
@@ -45,7 +46,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const slug = request.nextUrl.searchParams.get('slug') || request.headers.get('x-restaurant-slug') || 'demo';
     const restaurant = await getRestaurantBySlug(slug);
@@ -92,3 +93,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/admin/finance/till', _GET);
+export const POST = withObservability('/api/admin/finance/till', _POST);

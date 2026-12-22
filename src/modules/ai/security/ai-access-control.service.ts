@@ -206,6 +206,20 @@ export class AIAccessControlService {
     return { allowed, locked };
   }
 
+  static isToolAuthorized(toolName: string, profile: RestaurantAccessProfile): boolean {
+    const requiredSubModule = TOOL_SUBSCRIPTION_MODULE[toolName];
+    if (requiredSubModule && profile.enabledModules[requiredSubModule] === false) {
+      return false;
+    }
+
+    const requiredPerm = TOOL_RBAC_REQUIREMENT[toolName];
+    if (requiredPerm && !hasModulePermission(profile.userPermissions, requiredPerm, profile.isAdmin)) {
+      return false;
+    }
+
+    return true;
+  }
+
   static assertToolAuthorized(toolName: string, profile: RestaurantAccessProfile): void {
     const requiredSubModule = TOOL_SUBSCRIPTION_MODULE[toolName];
     if (requiredSubModule && profile.enabledModules[requiredSubModule] === false) {

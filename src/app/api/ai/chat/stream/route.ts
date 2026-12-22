@@ -3,10 +3,11 @@ import { AIAnalystService } from '@/modules/ai/ai-analyst.service';
 import { AIRepository } from '@/modules/ai/ai.repository';
 import { AIAccessControlService } from '@/modules/ai/security/ai-access-control.service';
 import { classifyAIError } from '@/modules/ai/errors/ai-error-handler';
+import { withObservability } from '@/lib/observability';
 
 export const dynamic = 'force-dynamic';
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const auth = await AIAccessControlService.resolveRequestAuth(request);
     if (auth.errorResponse || !auth.restaurantId) {
@@ -94,3 +95,4 @@ export async function POST(request: NextRequest) {
   }
 }
 
+export const POST = withObservability('/api/ai/chat/stream', _POST);

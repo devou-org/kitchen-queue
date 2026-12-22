@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { QueueService } from '@/modules/queue/queue.service';
 import { verifyToken } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
 async function requireSuperAdmin(request: NextRequest) {
   const token = request.cookies.get('super_admin_token')?.value
@@ -11,7 +12,7 @@ async function requireSuperAdmin(request: NextRequest) {
   return payload;
 }
 
-export async function POST(req: NextRequest) {
+async function _POST(req: NextRequest) {
   try {
     const admin = await requireSuperAdmin(req);
     if (!admin) {
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET(req: NextRequest) {
+async function _GET(req: NextRequest) {
   try {
     const admin = await requireSuperAdmin(req);
     if (!admin) {
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function DELETE(req: NextRequest) {
+async function _DELETE(req: NextRequest) {
   try {
     const admin = await requireSuperAdmin(req);
     if (!admin) {
@@ -80,3 +81,7 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const POST = withObservability('/api/super-admin/queue/status', _POST);
+export const GET = withObservability('/api/super-admin/queue/status', _GET);
+export const DELETE = withObservability('/api/super-admin/queue/status', _DELETE);

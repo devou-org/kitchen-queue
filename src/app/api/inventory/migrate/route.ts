@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ensureInventorySchema } from '@/lib/inventory';
 import { pool } from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     await ensureInventorySchema();
 
@@ -31,7 +32,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   return GET(request);
 }
 
+export const GET = withObservability('/api/inventory/migrate', _GET);
+export const POST = withObservability('/api/inventory/migrate', _POST);

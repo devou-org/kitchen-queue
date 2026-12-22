@@ -654,12 +654,13 @@ export class AIAnalystService {
       accessProfile
     );
 
-    const dynamicTools = this.registry.getDeclarationsForModules(
-      allowedModules.length > 0 ? allowedModules : ['sales']
-    );
-    const allowedToolNames = new Set<string>(
-      dynamicTools.flatMap((g: any) => (g.functionDeclarations || []).map((d: any) => d.name))
-    );
+    const authorizedToolEntries = allowedModules.length > 0
+      ? this.registry.getAuthorizedToolEntries(allowedModules, accessProfile)
+      : [];
+    const dynamicTools = authorizedToolEntries.length > 0
+      ? [{ functionDeclarations: authorizedToolEntries.map((t) => t.declaration) }]
+      : [];
+    const allowedToolNames = new Set<string>(authorizedToolEntries.map((t) => t.name));
     const fastPendingToolCalls = resolveSimpleReadOnlyToolCall(message, allowedToolNames);
     const routingDurationMs = Date.now() - routeStart;
 
@@ -689,8 +690,10 @@ export class AIAnalystService {
         sessionId,
         accessProfile,
         generateUrl,
+        apiKey,
         maxOutputTokens,
         dynamicTools,
+        authorizedToolEntries,
         dynamicSystemInstruction,
         systemInstructionBase: ANALYST_SYSTEM_INSTRUCTION,
         maxIterations: 5,

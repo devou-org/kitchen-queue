@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { QueueService } from '@/modules/queue/queue.service';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(request: Request) {
+async function _POST(request: Request) {
   try {
     const body = await request.json();
     const { restaurantId, name, phone, partySize, notes } = body;
@@ -29,3 +30,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: false, error: error.message || 'Failed to join queue' }, { status: 500 });
   }
 }
+
+export const POST = withObservability('/api/queue/join', _POST);

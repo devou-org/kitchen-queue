@@ -3,6 +3,7 @@ import { pool } from '@/lib/db';
 import { hashPassword } from '@/lib/auth';
 import { AuthTokenService } from '@/modules/auth/auth-token.service';
 import { emailService } from '@/modules/email/email.service';
+import { withObservability } from '@/lib/observability';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -10,12 +11,12 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
 };
 
-export async function OPTIONS() {
+async function _OPTIONS() {
   return new NextResponse(null, { status: 204, headers: corsHeaders });
 }
 
 // POST /api/auth/reset-password - Verify reset code and update password
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { email, otp, new_password } = body;
@@ -100,3 +101,6 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const OPTIONS = withObservability('/api/auth/reset-password', _OPTIONS);
+export const POST = withObservability('/api/auth/reset-password', _POST);

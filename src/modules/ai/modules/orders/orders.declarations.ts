@@ -1,3 +1,5 @@
+import type { AIToolMetadata } from '../ai-module.interface';
+
 export const ORDERS_TOOLS_DECLARATIONS = [
   {
     name: 'listOrders',
@@ -37,4 +39,34 @@ export const ORDERS_TOOLS_DECLARATIONS = [
     },
   },
 ];
+
+export const ORDERS_TOOL_METADATA: Record<string, AIToolMetadata> = {
+  listOrders: {
+    examples: [
+      'Show all pending orders right now',
+      'Abhi kitne orders preparing mein hain?',
+      'List cancelled orders from today',
+      'Show recent closed orders for yesterday',
+    ],
+    notFor: 'Do not use for aggregated revenue totals or kitchen prep timing averages.',
+  },
+  getOrderStatus: {
+    examples: [
+      'What is the status of ticket #42?',
+      'Order #15 abhi ready hua kya?',
+      'Check details for order number 108',
+      'Show items and status for ticket 7',
+    ],
+    notFor: 'Do not use for listing multiple orders or sales analytics.',
+  },
+  getOrderAndKitchenTimingAnalytics: {
+    examples: [
+      'Why is the kitchen taking so long during dinner rush?',
+      'Kitchen prep time aur customer waiting time kitna lag raha hai?',
+      'Which dishes are getting delayed in preparation?',
+      'Show on-time vs delayed order percentage and bottleneck hours in HH:MM',
+    ],
+    notFor: 'Do not use for single ticket status lookup or table revenue.',
+  },
+};
 

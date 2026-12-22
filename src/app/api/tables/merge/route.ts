@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getRestaurantBySlug } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { TablesService } from '@/modules/tables/tables.service';
+import { withObservability } from '@/lib/observability';
 
 async function resolveSlug(request: NextRequest): Promise<string> {
   const { searchParams } = new URL(request.url);
@@ -17,7 +18,7 @@ async function resolveSlug(request: NextRequest): Promise<string> {
   return headerSlug || 'demo';
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const slug = await resolveSlug(request);
     const restaurant = await getRestaurantBySlug(slug);
@@ -58,3 +59,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: error.message || 'Failed to merge tables' }, { status: 400 });
   }
 }
+
+export const POST = withObservability('/api/tables/merge', _POST);

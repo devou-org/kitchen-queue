@@ -568,6 +568,7 @@ export function OrderDetailsView({
           phone: restaurant.phone,
           primary_color: restaurant.primary_color,
           gst_number: restaurant.gst_number,
+          bill_footer_message: (restaurant as any).bill_footer_message,
         } : undefined);
         toast.success(`Bill #${String(order.ticket_number).padStart(3, '0')} sent to printer!`, { id: toastId });
       } catch {

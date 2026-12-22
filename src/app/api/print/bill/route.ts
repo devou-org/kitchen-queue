@@ -12,6 +12,7 @@ import {
 } from '@/lib/escpos';
 import { generateBillTemplateHTML } from '@/lib/bill-template-html';
 import { pusherServer } from '@/lib/pusher';
+import { withObservability } from '@/lib/observability';
 
 async function resolveRestaurant(request: NextRequest, bodySlug?: string) {
   const admin = await requireAdmin(request);
@@ -31,7 +32,7 @@ async function resolveRestaurant(request: NextRequest, bodySlug?: string) {
   return null;
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { orderId, printerName, printerType, orderData, slug, isStation, isTest } = body;
@@ -84,10 +85,13 @@ export async function POST(request: NextRequest) {
       gst_number: restaurant.gst_number || undefined,
       primary_color: restaurant.primary_color || '#059669',
       timezone: restaurant.timezone || 'Asia/Kolkata',
+      bill_footer_message: restaurant.bill_footer_message || undefined,
     };
 
     const billData: BillPrintData = {
       restaurantName: restaurantInfo.name,
+      logoUrl: restaurantInfo.logo_url,
+      footerMessage: restaurantInfo.bill_footer_message,
       timezone: restaurant.timezone || 'Asia/Kolkata',
       address: restaurantInfo.address,
       phone: restaurantInfo.phone,
@@ -192,3 +196,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = withObservability('/api/print/bill', _POST);

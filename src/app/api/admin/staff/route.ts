@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getStaffs, createStaff, getRestaurantBySlug } from '@/lib/db';
 import { hashPassword } from '@/lib/auth';
 import { requireAdmin } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   const user = await requireAdmin(request);
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   const user = await requireAdmin(request);
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -70,3 +71,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/admin/staff', _GET);
+export const POST = withObservability('/api/admin/staff', _POST);

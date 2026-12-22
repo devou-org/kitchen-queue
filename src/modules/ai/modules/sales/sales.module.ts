@@ -1,5 +1,5 @@
-import { IAIModule, AIModuleName, AIExecutionContext } from '../ai-module.interface';
-import { SALES_TOOLS_DECLARATIONS } from './sales.declarations';
+import { IAIModule, AIModuleName, AIExecutionContext, AIToolMetadata } from '../ai-module.interface';
+import { SALES_TOOLS_DECLARATIONS, SALES_TOOL_METADATA } from './sales.declarations';
 import {
   getSalesSummary,
   getSalesTrend,
@@ -18,6 +18,10 @@ export class SalesAIModule implements IAIModule {
 
   getFunctionDeclarations(): any[] {
     return SALES_TOOLS_DECLARATIONS;
+  }
+
+  getToolMetadata(): Record<string, AIToolMetadata> {
+    return SALES_TOOL_METADATA;
   }
 
   async execute(functionName: string, args: any, context: AIExecutionContext): Promise<any> {

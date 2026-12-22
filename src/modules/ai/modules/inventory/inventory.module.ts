@@ -1,5 +1,5 @@
-import { IAIModule, AIModuleName, AIExecutionContext } from '../ai-module.interface';
-import { INVENTORY_TOOLS_DECLARATIONS } from './inventory.declarations';
+import { IAIModule, AIModuleName, AIExecutionContext, AIToolMetadata } from '../ai-module.interface';
+import { INVENTORY_TOOLS_DECLARATIONS, INVENTORY_TOOL_METADATA } from './inventory.declarations';
 import {
   getInventorySummary,
   listLowStockIngredients,
@@ -14,6 +14,10 @@ export class InventoryAIModule implements IAIModule {
 
   getFunctionDeclarations(): any[] {
     return INVENTORY_TOOLS_DECLARATIONS;
+  }
+
+  getToolMetadata(): Record<string, AIToolMetadata> {
+    return INVENTORY_TOOL_METADATA;
   }
 
   async execute(functionName: string, args: any, context: AIExecutionContext): Promise<any> {

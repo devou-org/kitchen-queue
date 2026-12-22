@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import sql, { getRestaurantBySlug } from '@/lib/db';
 import { verifyToken, requireAdmin } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
 // Ensure columns exist (one-time migration check)
 async function ensureColumnExists() {
@@ -8,12 +9,13 @@ async function ensureColumnExists() {
     await sql`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS is_service_active BOOLEAN DEFAULT TRUE`;
     await sql`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS service_message TEXT`;
     await sql`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS kitchen_mode VARCHAR(10) DEFAULT 'KOT'`;
+    await sql`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS bill_footer_message TEXT`;
   } catch (err) {
     console.error('Migration error:', err);
   }
 }
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
     const slug = searchParams.get('slug')?.trim() || request.headers.get('x-restaurant-slug') || 'demo';
@@ -73,7 +75,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const slug = request.headers.get('x-restaurant-slug') || 'demo';
     const restaurant = await getRestaurantBySlug(slug);
@@ -134,7 +136,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function PUT(request: NextRequest) {
+async function _PUT(request: NextRequest) {
   try {
     const slug = request.headers.get('x-restaurant-slug') || 'demo';
     const restaurant = await getRestaurantBySlug(slug);
@@ -161,6 +163,7 @@ export async function PUT(request: NextRequest) {
       menu_layout, 
       menu_title, 
       menu_description,
+      bill_footer_message,
       timezone,
       opening_time,
       closing_time,
@@ -223,6 +226,7 @@ export async function PUT(request: NextRequest) {
         menu_layout = ${menu_layout},
         menu_title = ${menu_title || null},
         menu_description = ${menu_description || null},
+        bill_footer_message = ${bill_footer_message !== undefined ? (bill_footer_message ? String(bill_footer_message).trim() : null) : restaurant.bill_footer_message},
         timezone = ${timezone || null},
         opening_time = ${opening_time || null},
         closing_time = ${closing_time || null},
@@ -251,3 +255,7 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/admin/settings', _GET);
+export const POST = withObservability('/api/admin/settings', _POST);
+export const PUT = withObservability('/api/admin/settings', _PUT);

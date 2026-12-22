@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getRestaurantBySlug, updateOrderItemStatus } from '@/lib/db';
 import { getAuthContext } from '@/lib/auth';
 import { pusherServer } from '@/lib/pusher';
+import { withObservability } from '@/lib/observability';
 
-export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function _PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const slug = request.headers.get('x-restaurant-slug') || 'demo';
     const restaurant = await getRestaurantBySlug(slug);
@@ -65,3 +66,5 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     return NextResponse.json({ success: false, error: error.message || 'Internal server error' }, { status: 500 });
   }
 }
+
+export const PATCH = withObservability('/api/orders/[id]/items/status', _PATCH);

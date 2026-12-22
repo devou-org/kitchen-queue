@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   const response = NextResponse.json({ success: true, message: 'Logged out successfully' });
   
   let type = 'all';
@@ -28,3 +29,5 @@ export async function POST(request: NextRequest) {
   
   return response;
 }
+
+export const POST = withObservability('/api/auth/logout', _POST);

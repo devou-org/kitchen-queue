@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getOtpStats, getRestaurantBySlug } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     // 1. Basic Admin Auth Check
     const admin = await requireAdmin(request);
@@ -48,3 +49,5 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: false, error: 'Failed to fetch stats' }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/admin/otp-stats', _GET);

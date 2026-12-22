@@ -1,5 +1,5 @@
-import { IAIModule, AIModuleName, AIExecutionContext } from '../ai-module.interface';
-import { KNOWLEDGE_TOOLS_DECLARATIONS } from './knowledge.declarations';
+import { IAIModule, AIModuleName, AIExecutionContext, AIToolMetadata } from '../ai-module.interface';
+import { KNOWLEDGE_TOOLS_DECLARATIONS, KNOWLEDGE_TOOL_METADATA } from './knowledge.declarations';
 import { searchRestaurantKnowledge } from '../../services/knowledge.service';
 
 export class KnowledgeAIModule implements IAIModule {
@@ -8,6 +8,10 @@ export class KnowledgeAIModule implements IAIModule {
 
   getFunctionDeclarations(): any[] {
     return KNOWLEDGE_TOOLS_DECLARATIONS;
+  }
+
+  getToolMetadata(): Record<string, AIToolMetadata> {
+    return KNOWLEDGE_TOOL_METADATA;
   }
 
   async execute(functionName: string, args: any, context: AIExecutionContext): Promise<any> {

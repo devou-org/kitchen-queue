@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import { normalizePem } from '@/lib/qz-security';
+import { withObservability } from '@/lib/observability';
 
-export async function GET() {
+async function _GET() {
   try {
     // 1. Check env variable first
     if (process.env.QZ_CERTIFICATE) {
@@ -40,3 +41,5 @@ export async function GET() {
     return new NextResponse(err.message || 'Error loading certificate', { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/print/qz-cert', _GET);

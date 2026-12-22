@@ -1,5 +1,5 @@
-import { IAIModule, AIModuleName, AIExecutionContext } from '../ai-module.interface';
-import { TABLES_TOOLS_DECLARATIONS } from './tables.declarations';
+import { IAIModule, AIModuleName, AIExecutionContext, AIToolMetadata } from '../ai-module.interface';
+import { TABLES_TOOLS_DECLARATIONS, TABLES_TOOL_METADATA } from './tables.declarations';
 import { TablesService } from '@/modules/tables/tables.service';
 import { OperationsAnalyticsService } from '../../services/operations-analytics.service';
 
@@ -9,6 +9,10 @@ export class TablesAIModule implements IAIModule {
 
   getFunctionDeclarations(): any[] {
     return TABLES_TOOLS_DECLARATIONS;
+  }
+
+  getToolMetadata(): Record<string, AIToolMetadata> {
+    return TABLES_TOOL_METADATA;
   }
 
   async execute(functionName: string, args: any, context: AIExecutionContext): Promise<any> {

@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import sql from '@/lib/db';
+import { withObservability } from '@/lib/observability';
 
-export async function GET() {
+async function _GET() {
   try {
     // 1. Create Restaurants table
     await sql`
@@ -324,3 +325,5 @@ export async function GET() {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/setup', _GET);

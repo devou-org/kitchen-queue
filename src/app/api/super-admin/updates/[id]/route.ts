@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import sql from '@/lib/db';
 import { verifyToken } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
 async function requireSuperAdmin(request: NextRequest) {
   const token = request.cookies.get('super_admin_token')?.value
@@ -12,7 +13,7 @@ async function requireSuperAdmin(request: NextRequest) {
 }
 
 // PUT /api/super-admin/updates/[id] — update an existing update
-export async function PUT(
+async function _PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -66,7 +67,7 @@ export async function PUT(
 }
 
 // DELETE /api/super-admin/updates/[id] — delete an update
-export async function DELETE(
+async function _DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
@@ -94,3 +95,5 @@ export async function DELETE(
   }
 }
 
+export const PUT = withObservability('/api/super-admin/updates/[id]', _PUT);
+export const DELETE = withObservability('/api/super-admin/updates/[id]', _DELETE);

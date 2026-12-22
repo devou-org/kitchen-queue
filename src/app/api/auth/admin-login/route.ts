@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyPassword, generateAccessToken, generateRefreshToken } from '@/lib/auth';
 import { getAdminByEmail, getStaffByEmail, getRestaurantById } from '@/lib/db';
 import { checkRestaurantOperatingHours } from '@/lib/operating-hours';
+import { withObservability } from '@/lib/observability';
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const body = await request.json();
     const { email, password } = body;
@@ -208,3 +209,4 @@ export async function POST(request: NextRequest) {
   }
 }
 
+export const POST = withObservability('/api/auth/admin-login', _POST);

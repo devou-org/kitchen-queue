@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveRestaurantId } from '../helper';
 import { getStockAdjustments, recordStockAdjustment } from '@/lib/inventory';
+import { withObservability } from '@/lib/observability';
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   try {
     const restaurantId = await resolveRestaurantId(request);
     if (!restaurantId) {
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function _POST(request: NextRequest) {
   try {
     const restaurantId = await resolveRestaurantId(request);
     if (!restaurantId) {
@@ -36,3 +37,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: error.message }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/inventory/adjustments', _GET);
+export const POST = withObservability('/api/inventory/adjustments', _POST);

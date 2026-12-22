@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '@/lib/auth';
+import { withObservability } from '@/lib/observability';
 
 async function requireSuperAdmin(request: NextRequest) {
   const token = request.cookies.get('super_admin_token')?.value
@@ -10,7 +11,7 @@ async function requireSuperAdmin(request: NextRequest) {
   return payload;
 }
 
-export async function GET(request: NextRequest) {
+async function _GET(request: NextRequest) {
   const admin = await requireSuperAdmin(request);
   if (!admin) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
 
@@ -43,3 +44,5 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ success: false, error: error.message || 'Failed to connect to Fast2SMS API' }, { status: 500 });
   }
 }
+
+export const GET = withObservability('/api/super-admin/wallet-balance', _GET);
