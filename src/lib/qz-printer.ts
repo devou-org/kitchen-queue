@@ -27,7 +27,7 @@ export interface QzConnectionState {
   error: string | null;
 }
 
-let isConnecting = false;
+let connectPromise: Promise<{ success: boolean; version?: string; error?: string }> | null = null;
 let securityConfigured = false;
 
 /**
@@ -116,46 +116,46 @@ export async function connectQzTray(retries = 1): Promise<{ success: boolean; ve
     return { success: true, version: getQzVersion() };
   }
 
-  if (isConnecting) {
-    await new Promise((r) => setTimeout(r, 600));
-    if (qz.websocket.isActive()) {
-      return { success: true, version: getQzVersion() };
-    }
+  if (connectPromise) {
+    return await connectPromise;
   }
 
-  isConnecting = true;
-  try {
-    if (typeof window !== 'undefined') {
-      (window as any).lna = qzLna;
+  connectPromise = (async () => {
+    try {
+      if (typeof window !== 'undefined') {
+        (window as any).lna = qzLna;
+      }
+
+      await qz.websocket.connect({
+        retries,
+        delay: 1,
+      });
+
+      return {
+        success: true,
+        version: getQzVersion(),
+      };
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to connect to local QZ Tray';
+      const isOffline =
+        msg.includes('WebSocket') ||
+        msg.includes('Failed to fetch') ||
+        msg.includes('Unable to establish connection') ||
+        msg.includes('Connection attempt denied') ||
+        msg.includes('ECONNREFUSED');
+
+      return {
+        success: false,
+        error: isOffline
+          ? 'QZ Tray is not running locally. Please launch QZ Tray on this PC.'
+          : msg,
+      };
+    } finally {
+      connectPromise = null;
     }
+  })();
 
-    await qz.websocket.connect({
-      retries,
-      delay: 1,
-    });
-
-    return {
-      success: true,
-      version: getQzVersion(),
-    };
-  } catch (err: any) {
-    const msg = err?.message || 'Unable to connect to local QZ Tray';
-    const isOffline =
-      msg.includes('WebSocket') ||
-      msg.includes('Failed to fetch') ||
-      msg.includes('Unable to establish connection') ||
-      msg.includes('Connection attempt denied') ||
-      msg.includes('ECONNREFUSED');
-
-    return {
-      success: false,
-      error: isOffline
-        ? 'QZ Tray is not running locally. Please launch QZ Tray on this PC.'
-        : msg,
-    };
-  } finally {
-    isConnecting = false;
-  }
+  return await connectPromise;
 }
 
 /**
