@@ -13,6 +13,8 @@ export type RestaurantContext = {
   menu_layout?: 'LIST' | 'GRID';
   menu_title?: string;
   menu_description?: string;
+  bill_footer_message?: string | null;
+  bill_header_display?: 'BOTH' | 'NAME' | 'LOGO';
   pusher_channel: string;
   modules?: Record<string, boolean>;
   timezone?: string;
