@@ -10,6 +10,7 @@ export interface BillRestaurantInfo {
   primary_color?: string;
   timezone?: string;
   bill_footer_message?: string | null;
+  bill_header_display?: 'BOTH' | 'NAME' | 'LOGO';
 }
 
 export function formatInvoiceDate(dateStr?: string | Date, timezone: string = 'Asia/Kolkata'): string {
@@ -93,21 +94,29 @@ export function generateBillTemplateContentHTML(order: Order, restaurant?: BillR
     .split(/[\r\n]+/).map(s => s.trim()).filter(Boolean)
     .map(s => `<div>${escapeHtml(s)}</div>`).join('');
 
+  const headerDisplay = (restaurant?.bill_header_display || 'BOTH').toUpperCase();
+  const showLogo = headerDisplay === 'BOTH' || headerDisplay === 'LOGO';
+  const showName = headerDisplay === 'BOTH' || headerDisplay === 'NAME';
+
   const header = `
     <div style="text-align:center;">
-      ${restaurant?.logo_url ? `<img src="${escapeHtml(restaurant.logo_url)}" alt="${escapeHtml(restName)}" style="max-width:72px;max-height:72px;width:auto;height:auto;object-fit:contain;margin:0 auto 6px;display:block;border-radius:6px;" />` : ''}
-      <div style="font-size:20px;font-weight:700;">${escapeHtml(restName)}</div>
+      ${showLogo && restaurant?.logo_url ? `<img src="${escapeHtml(restaurant.logo_url)}" alt="${escapeHtml(restName)}" style="max-width:72px;max-height:72px;width:auto;height:auto;object-fit:contain;margin:0 auto 6px;display:block;border-radius:6px;" />` : ''}
+      ${showName ? `<div style="font-size:20px;font-weight:700;">${escapeHtml(restName)}</div>` : ''}
       ${addressLines}
       ${restaurant?.phone ? `<div>Tel: ${escapeHtml(restaurant.phone)}</div>` : ''}
       ${restaurant?.gst_number ? `<div>GSTIN: ${escapeHtml(restaurant.gst_number)}</div>` : ''}
     </div>`;
 
   // ---- 2x2 meta ----
+  const orderNoHtml = order.ticket_number !== undefined && order.ticket_number !== null && String(order.ticket_number).trim() !== ''
+    ? `${row('<b>ORDER NO.</b>', `<b>#${escapeHtml(String(order.ticket_number).padStart(3, '0'))}</b>`)}<div style="height:6px;"></div>`
+    : '';
   const meta = `
+    ${orderNoHtml}
     ${row('<b>DATE &amp; TIME</b>', '<b>ORDER TYPE</b>')}
     ${row(escapeHtml(invoiceDate), escapeHtml(orderType))}
     <div style="height:6px;"></div>
-    ${row('<b>CUSTOMER</b>', '<b>TABLE NO.</b>')}
+    ${row('<b>CUSTOMER</b>', '<b>TABLE</b>')}
     ${row(escapeHtml(customerDisplay), escapeHtml(tableDisplay))}`;
 
   // ---- items ----
