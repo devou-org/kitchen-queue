@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { AIAnalystWidget } from '@/components/ai/AIAnalystWidget';
+import { AIAnalystV2Widget } from '@/components/ai/AIAnalystV2Widget';
 import { Bot } from 'lucide-react';
 
 export default function AIAnalystPage() {
@@ -23,7 +23,7 @@ export default function AIAnalystPage() {
       </p>
 
       {/* Render AI widget open by default */}
-      <AIAnalystWidget defaultOpen={true} />
+      <AIAnalystV2Widget defaultOpen={true} />
     </div>
   );
 }

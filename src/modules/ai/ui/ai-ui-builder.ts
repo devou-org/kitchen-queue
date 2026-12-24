@@ -266,7 +266,6 @@ export function buildUIBlocksFromToolCalls(
               { key: 'category', label: 'Category', format: 'text' },
               { key: 'orders', label: 'Orders', format: 'number', align: 'right' },
               { key: 'avg_prep_time', label: 'Avg Prep', format: 'text', align: 'right' },
-              { key: 'delayed_count', label: 'Delayed', format: 'number', align: 'right' },
             ],
             rows: res.kitchen_by_item,
           });

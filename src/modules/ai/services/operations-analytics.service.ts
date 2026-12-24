@@ -103,12 +103,7 @@ export class OperationsAnalyticsService {
           COUNT(oi.id)::int AS item_orders,
           AVG(GREATEST(0, EXTRACT(EPOCH FROM (
             COALESCE(oi.ready_at, oi.served_at, o.served_at, o.closed_at) - COALESCE(oi.prepared_at, o.preparing_at, o.pending_at, o.created_at)
-          )))) AS avg_prep_s,
-          COUNT(*) FILTER (
-            WHERE EXTRACT(EPOCH FROM (
-              COALESCE(oi.ready_at, oi.served_at, o.served_at, o.closed_at) - COALESCE(oi.prepared_at, o.preparing_at, o.pending_at, o.created_at)
-            )) > $4
-          )::int AS delayed_count
+          )))) AS avg_prep_s
         FROM order_items oi
         JOIN orders o ON o.id = oi.order_id
         LEFT JOIN products p ON p.id = oi.product_id
@@ -220,7 +215,6 @@ export class OperationsAnalyticsService {
         category: r.category,
         orders: Number(r.item_orders || 0),
         avg_prep_time: formatSecondsToHHMM(r.avg_prep_s),
-        delayed_count: Number(r.delayed_count || 0),
       })),
       kitchen_by_category: categoriesRes.rows.map((r) => ({
         category: r.category,
