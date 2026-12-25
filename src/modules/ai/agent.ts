@@ -1,4 +1,4 @@
-import { ToolLoopAgent, stepCountIs } from 'ai';
+import { ToolLoopAgent, stepCountIs, type ModelMessage } from 'ai';
 import { getAIModel } from './model';
 import { buildAuthorizedAnalystTools } from './tools/analyst-tools';
 import type { RestaurantAccessProfile } from './security/ai-access-control.service';
@@ -12,7 +12,11 @@ export interface CreateAnalystAgentParams {
   timezone?: string;
   profile: RestaurantAccessProfile;
   overrideModel?: string;
-  onFinishUsage?: (usage: { inputTokens: number; outputTokens: number; totalTokens: number }) => Promise<void> | void;
+  onFinishUsage?: (usage: {
+    inputTokens: number;
+    outputTokens: number;
+    totalTokens: number;
+  }) => Promise<void> | void;
 }
 
 export function buildAnalystInstructions(params: {
@@ -26,11 +30,105 @@ export function buildAnalystInstructions(params: {
     `You are Qdine AI Business Analyst for "${restaurantName}".`,
     `Today's business date is ${businessDate} (${timezone}). Currency: ${currency}.`,
     `Use the available tools to answer questions accurately with real restaurant data. Never invent numbers.`,
-    `When a user asks about sales, trends, top/bottom items, inventory, orders, kitchen timing, finance, or tables, call the relevant tool(s) first.`,
-    `The UI automatically renders interactive charts, KPI cards, and data tables from your tool outputs—keep your written summary concise, actionable, and easy to scan.`,
+    `When a user asks about sales, trends, top/bottom items, inventory, orders, kitchen timing, finance, or tables, call the relevant tool(s) immediately without preamble text.`,
+    `The UI automatically renders interactive charts, KPI cards, and data tables from your tool outputs—keep your written summary concise, structured with clean Markdown, and actionable.`,
     `For mutating actions (creating/updating/deleting products, categories, ingredient stock, or expenses), call the tool; the user will be prompted to approve or deny it.`,
     `When a tool execution is denied by the user, do not retry it automatically; acknowledge the cancellation.`,
   ].join('\n');
+}
+
+/**
+ * Gemini requires strict turn alternation:
+ * - A model turn with functionCall must immediately follow a user or functionResponse (tool) turn.
+ * - Adjacent model turns or orphaned tool-calls cause 400 INVALID_ARGUMENT.
+ */
+export function normalizeModelMessagesForGemini(messages: ModelMessage[]): ModelMessage[] {
+  type AssistantContentArray = Exclude<Extract<ModelMessage, { role: 'assistant' }>['content'], string>;
+  type UserContentArray = Exclude<Extract<ModelMessage, { role: 'user' }>['content'], string>;
+  type ToolContentArray = Extract<ModelMessage, { role: 'tool' }>['content'];
+
+  const resolvedToolCallIds = new Set<string>();
+  const resolvedApprovalIds = new Set<string>();
+  for (const msg of messages) {
+    if (msg.role === 'tool' && Array.isArray(msg.content)) {
+      for (const part of msg.content) {
+        if ('toolCallId' in part && part.toolCallId) resolvedToolCallIds.add(part.toolCallId);
+        if ('approvalId' in part && part.approvalId) resolvedApprovalIds.add(part.approvalId);
+      }
+    }
+  }
+
+  const normalized: ModelMessage[] = [];
+
+  for (const msg of messages) {
+    if (msg.role === 'system') {
+      normalized.push(msg);
+      continue;
+    }
+
+    if (msg.role === 'user') {
+      const parts: UserContentArray = Array.isArray(msg.content)
+        ? msg.content
+        : [{ type: 'text', text: String(msg.content ?? '') }];
+      if (parts.length === 0) continue;
+      const prev = normalized[normalized.length - 1];
+      if (prev && prev.role === 'user' && Array.isArray(prev.content)) {
+        prev.content = [...prev.content, ...parts];
+      } else {
+        normalized.push({ role: 'user', content: parts });
+      }
+      continue;
+    }
+
+    if (msg.role === 'assistant') {
+      const rawParts: AssistantContentArray = Array.isArray(msg.content)
+        ? msg.content
+        : [{ type: 'text', text: String(msg.content ?? '') }];
+
+      const approvedCallIds = new Set<string>();
+      for (const part of rawParts) {
+        if (part.type === 'tool-approval-request' && resolvedApprovalIds.has(part.approvalId)) {
+          approvedCallIds.add(part.toolCallId);
+        }
+      }
+
+      const filteredParts = rawParts.filter((part) => {
+        if (part.type === 'tool-call') {
+          return resolvedToolCallIds.has(part.toolCallId) || approvedCallIds.has(part.toolCallId);
+        }
+        if (part.type === 'tool-approval-request') {
+          return resolvedApprovalIds.has(part.approvalId);
+        }
+        if (part.type === 'text' && !part.text) {
+          return false;
+        }
+        return true;
+      });
+
+      if (filteredParts.length === 0) continue;
+
+      const prev = normalized[normalized.length - 1];
+      if (prev && prev.role === 'assistant' && Array.isArray(prev.content)) {
+        prev.content = [...prev.content, ...filteredParts];
+      } else {
+        normalized.push({ role: 'assistant', content: filteredParts });
+      }
+      continue;
+    }
+
+    if (msg.role === 'tool') {
+      const parts: ToolContentArray = Array.isArray(msg.content) ? msg.content : [];
+      if (parts.length === 0) continue;
+      const prev = normalized[normalized.length - 1];
+      if (prev && prev.role === 'tool' && Array.isArray(prev.content)) {
+        prev.content = [...prev.content, ...parts];
+      } else if (prev && prev.role === 'assistant') {
+        normalized.push({ role: 'tool', content: parts });
+      }
+    }
+  }
+
+  return normalized;
 }
 
 export function createAnalystAgent(params: CreateAnalystAgentParams) {
@@ -51,7 +149,10 @@ export function createAnalystAgent(params: CreateAnalystAgentParams) {
     }),
     tools,
     toolApproval,
-    stopWhen: stepCountIs(4),
+    stopWhen: stepCountIs(8),
+    prepareStep: ({ messages }) => ({
+      messages: normalizeModelMessagesForGemini(messages),
+    }),
     onFinish: async ({ totalUsage }) => {
       if (params.onFinishUsage) {
         const inputTokens = totalUsage?.inputTokens ?? 0;
@@ -64,4 +165,3 @@ export function createAnalystAgent(params: CreateAnalystAgentParams) {
 
   return { agent, modelId };
 }
-

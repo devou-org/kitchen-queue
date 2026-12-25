@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createAgentUIStreamResponse } from 'ai';
+import { createAgentUIStreamResponse, isToolUIPart, type UIMessage } from 'ai';
 import { AIAccessControlService } from '@/modules/ai/security/ai-access-control.service';
 import { AIRepository } from '@/modules/ai/ai.repository';
 import { getRestaurantContext } from '@/modules/ai/services/restaurant-context.service';
@@ -10,6 +10,44 @@ import { withObservability } from '@/lib/observability';
 export const dynamic = 'force-dynamic';
 
 const ANALYST_REQUEST_TYPE = 'BUSINESS_ANALYST_CHAT';
+
+/**
+ * Strips incomplete/aborted tool parts from historical assistant UIMessages
+ * so multi-turn conversations never send dangling tool calls to Gemini.
+ */
+function sanitizeIncomingUIMessages(rawMessages: UIMessage[]): UIMessage[] {
+  const lastUserIdx = rawMessages.reduce(
+    (last, m, i) => (m?.role === 'user' ? i : last),
+    -1
+  );
+
+  return rawMessages
+    .map((msg, idx) => {
+      if (!msg || !Array.isArray(msg.parts)) return msg;
+      if (msg.role !== 'assistant') return msg;
+
+      const filteredParts = msg.parts.filter((part) => {
+        if (!isToolUIPart(part)) return true;
+        const state = part.state;
+        if (
+          state === 'output-available' ||
+          state === 'output-error' ||
+          state === 'output-denied' ||
+          state === 'approval-responded'
+        ) {
+          return true;
+        }
+        // Keep active approval-requested only if it belongs to the latest turn
+        if (state === 'approval-requested' && idx > lastUserIdx) {
+          return true;
+        }
+        return false;
+      });
+
+      return { ...msg, parts: filteredParts };
+    })
+    .filter((msg) => msg && (!Array.isArray(msg.parts) || msg.parts.length > 0));
+}
 
 async function _POST(request: NextRequest) {
   const startTime = Date.now();
@@ -39,7 +77,8 @@ async function _POST(request: NextRequest) {
     }
 
     const body = await request.json().catch(() => ({}));
-    const messages = Array.isArray(body?.messages) ? body.messages : [];
+    const rawMessages = Array.isArray(body?.messages) ? body.messages : [];
+    const messages = sanitizeIncomingUIMessages(rawMessages);
     if (messages.length === 0) {
       return NextResponse.json(
         { success: false, error: 'Messages array is required' },

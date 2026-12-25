@@ -1,44 +1,39 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import { useChat } from '@ai-sdk/react';
 import {
   DefaultChatTransport,
   isToolUIPart,
   lastAssistantMessageIsCompleteWithApprovalResponses,
-} from 'ai/ui';
+} from 'ai';
 import {
   Bot,
-  Send,
   Sparkles,
   Trash2,
-  TrendingUp,
-  ShoppingBag,
-  Clock,
-  AlertTriangle,
-  Activity,
-  Zap,
   X,
   Maximize2,
   Minimize2,
   User,
   Lock,
   ArrowUp,
+  Square,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { useRestaurant } from '@/hooks/useRestaurant';
 import { AICreditProgressBar, AICreditData } from './AICreditProgressBar';
 import { GenerativeToolRenderer } from './GenerativeToolRenderer';
+import { MarkdownRenderer } from './MarkdownRenderer';
+import { StepTimeline } from './StepTimeline';
 
 const QDINE_LOGO_URL = 'https://ik.imagekit.io/j2q8x5lu0/qdine/qdine-logo-rotated.png';
 
 const QUICK_PROMPTS = [
-  { label: 'Sales Summary', query: 'How much did we sell yesterday vs today?', icon: TrendingUp },
-  { label: 'Top Products', query: 'What are our top 5 best selling items this week?', icon: ShoppingBag },
-  { label: 'Peak Rush Hours', query: 'What time of day do we make the most sales?', icon: Clock },
-  { label: 'Cancellations', query: 'Analyze our order cancellation rate and revenue lost.', icon: AlertTriangle },
-  { label: 'Weekly Compare', query: 'Compare our sales performance between this week and last week.', icon: Activity },
-  { label: 'Low Stock Alert', query: 'Which items are currently low in stock or out of stock?', icon: Zap },
+  'How much did we sell yesterday vs today?',
+  'What are our top 5 best selling items this week?',
+  'What time of day do we make the most sales?',
 ];
 
 export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean }) {
@@ -52,38 +47,12 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
   const [inputMessage, setInputMessage] = useState('');
   const [creditData, setCreditData] = useState<AICreditData | null>(null);
   const [loadingCredit, setLoadingCredit] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const transport = useMemo(
-    () =>
-      new DefaultChatTransport({
-        api: '/api/ai/chat',
-        headers: (): Record<string, string> => (slugStr ? { 'x-restaurant-slug': slugStr } : {}),
-      }),
-    [slugStr]
-  );
-
-  const {
-    messages,
-    setMessages,
-    sendMessage,
-    addToolApprovalResponse,
-    status,
-    error,
-    clearError,
-  } = useChat({
-    transport,
-    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
-    onFinish: () => {
-      fetchCreditData();
-    },
-  });
-
-  const isLoading = status === 'submitted' || status === 'streaming';
-
-  const fetchCreditData = async () => {
+  const fetchCreditData = useCallback(async () => {
     if (!slugStr) return;
     setLoadingCredit(true);
     try {
@@ -99,13 +68,41 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
     } finally {
       setLoadingCredit(false);
     }
-  };
+  }, [slugStr]);
+
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: '/api/ai/chat',
+        headers: (): Record<string, string> => (slugStr ? { 'x-restaurant-slug': slugStr } : {}),
+      }),
+    [slugStr]
+  );
+
+  const {
+    messages,
+    setMessages,
+    sendMessage,
+    stop,
+    addToolApprovalResponse,
+    status,
+    error,
+    clearError,
+  } = useChat({
+    transport,
+    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
+    onFinish: () => {
+      fetchCreditData();
+    },
+  });
+
+  const isLoading = status === 'submitted' || status === 'streaming';
 
   useEffect(() => {
     if (slugStr && isOpen) {
       fetchCreditData();
     }
-  }, [slugStr, isOpen]);
+  }, [slugStr, isOpen, fetchCreditData]);
 
   useEffect(() => {
     if (isOpen) {
@@ -128,52 +125,71 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
     sendMessage({ text: content });
   };
 
+  const handleCopyMessage = (id: string, parts: typeof messages[number]['parts']) => {
+    const text = parts
+      .filter((p): p is Extract<typeof p, { type: 'text' }> => p.type === 'text' && Boolean(p.text))
+      .map((p) => p.text)
+      .join('\n\n');
+    if (!text) return;
+    navigator.clipboard?.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 1600);
+  };
+
   const creditsExhausted = Boolean(
     creditData &&
       (creditData.remaining_credits <= 0 ||
         creditData.used_credits >= creditData.allocated_credits)
   );
 
+  const lastMessage = messages[messages.length - 1];
+  const showSubmittedTimeline =
+    status === 'submitted' ||
+    (status === 'streaming' && lastMessage?.role === 'user');
+
   return (
     <>
+      {/* Floating Pill Launcher Button */}
       {!isOpen && (
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="ai-analyst-hover-btn"
+          className="ai-analyst-pill-btn"
           style={{
             position: 'fixed',
-            bottom: '20px',
-            right: '20px',
+            bottom: '22px',
+            right: '24px',
             zIndex: 9998,
-            height: '52px',
-            width: '52px',
+            height: '44px',
+            padding: '0 18px',
             borderRadius: '999px',
             border: 'none',
-            background: `linear-gradient(135deg, ${primaryColor}, #0F172A)`,
+            background: primaryColor,
             color: '#FFFFFF',
-            boxShadow: `0 6px 20px ${primaryColor}55`,
+            boxShadow: '0 8px 24px rgba(15, 23, 42, 0.16)',
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'center',
-            overflow: 'hidden',
-            transition: 'all 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
+            gap: '8px',
+            fontSize: '13.5px',
+            fontWeight: 700,
+            letterSpacing: '-0.01em',
+            transition: 'transform 0.2s ease, box-shadow 0.2s ease',
           }}
-          aria-label="Open AI Business Analyst"
+          aria-label="Open AI Analyst"
         >
-          <Sparkles size={20} style={{ flexShrink: 0 }} />
-          <span className="ai-analyst-label" style={{ whiteSpace: 'nowrap' }}>
-            Qdine AI
-          </span>
+          <Bot size={16} />
+          <span>AI Analyst</span>
         </button>
       )}
 
+      {/* Backdrop */}
       <div
         className={`ai-panel-backdrop ${isOpen ? 'visible' : ''}`}
         onClick={() => setIsOpen(false)}
       />
 
+      {/* Chat Panel */}
       {isOpen && (
         <div
           className={`ai-panel-wrap ${isExpanded ? 'expanded' : ''}`}
@@ -183,15 +199,16 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
             borderRadius: '20px',
             background: '#FFFFFF',
             border: '1px solid #E2E8F0',
-            boxShadow: '0 24px 60px rgba(15, 23, 42, 0.18)',
+            boxShadow: '0 24px 64px rgba(15, 23, 42, 0.16)',
             overflow: 'hidden',
           }}
         >
+          {/* Clean White Header */}
           <div
             style={{
-              padding: '14px 16px',
-              background: `linear-gradient(135deg, #0F172A, ${primaryColor})`,
-              color: '#FFFFFF',
+              padding: '12px 16px',
+              background: '#FFFFFF',
+              borderBottom: '1px solid #F1F5F9',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
@@ -199,274 +216,487 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-              <img
-                src={QDINE_LOGO_URL}
-                alt="Qdine AI"
-                style={{ width: '28px', height: '28px', borderRadius: '8px', objectFit: 'cover' }}
-              />
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: '14px', fontWeight: 800, letterSpacing: '-0.01em' }}>
-                  Qdine AI Analyst
-                </div>
-                <div style={{ fontSize: '11px', opacity: 0.85 }}>
-                  Vercel AI SDK • Generative UI
-                </div>
+              <div
+                style={{
+                  width: '28px',
+                  height: '28px',
+                  borderRadius: '50%',
+                  background: primaryColor,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  overflow: 'hidden',
+                  flexShrink: 0,
+                }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={QDINE_LOGO_URL}
+                  alt="Qdine"
+                  style={{ width: '20px', height: '20px', objectFit: 'contain' }}
+                />
               </div>
+              <span
+                style={{
+                  fontSize: '14.5px',
+                  fontWeight: 800,
+                  color: '#0F172A',
+                  letterSpacing: '-0.01em',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                Qdine AI Analyst
+              </span>
+              <AICreditProgressBar creditData={creditData} loading={loadingCredit} />
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (messages.length > 0) {
+                    stop();
+                    clearError();
+                    setMessages([]);
+                  }
+                }}
+                title="Suggested prompts"
+                style={{
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '9px',
+                  border: '1px solid #E2E8F0',
+                  background: '#F8FAFC',
+                  color: '#64748B',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Sparkles size={14} />
+              </button>
+
               {messages.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setMessages([])}
+                  onClick={() => {
+                    stop();
+                    clearError();
+                    setMessages([]);
+                  }}
                   title="Clear chat"
                   style={{
-                    background: 'rgba(255,255,255,0.14)',
-                    border: 'none',
-                    color: '#FFFFFF',
-                    borderRadius: '8px',
-                    padding: '6px',
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '9px',
+                    border: '1px solid #FECACA',
+                    background: '#FEF2F2',
+                    color: '#EF4444',
                     cursor: 'pointer',
                     display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                   }}
                 >
-                  <Trash2 size={15} />
+                  <Trash2 size={14} />
                 </button>
               )}
+
               <button
                 type="button"
                 className="ai-expand-btn"
                 onClick={() => setIsExpanded((v) => !v)}
                 title={isExpanded ? 'Collapse' : 'Expand'}
                 style={{
-                  background: 'rgba(255,255,255,0.14)',
-                  border: 'none',
-                  color: '#FFFFFF',
-                  borderRadius: '8px',
-                  padding: '6px',
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '9px',
+                  border: '1px solid #E2E8F0',
+                  background: '#F8FAFC',
+                  color: '#475569',
                   cursor: 'pointer',
                   display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                 }}
               >
-                {isExpanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                {isExpanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
               </button>
+
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
                 title="Close"
                 style={{
-                  background: 'rgba(255,255,255,0.14)',
-                  border: 'none',
-                  color: '#FFFFFF',
-                  borderRadius: '8px',
-                  padding: '6px',
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '9px',
+                  border: '1px solid #E2E8F0',
+                  background: '#F8FAFC',
+                  color: '#475569',
                   cursor: 'pointer',
                   display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                 }}
               >
-                <X size={15} />
+                <X size={14} />
               </button>
             </div>
           </div>
 
-          {creditData && (
-            <div style={{ padding: '8px 14px', borderBottom: '1px solid #F1F5F9', background: '#F8FAFC' }}>
-              <AICreditProgressBar
-                creditData={creditData}
-                loading={loadingCredit}
-              />
-            </div>
-          )}
-
+          {/* Messages / Empty Area */}
           <div
             style={{
               flex: 1,
               overflowY: 'auto',
-              padding: '16px',
+              padding: '20px 18px',
               display: 'flex',
               flexDirection: 'column',
-              gap: '14px',
-              background: '#F8FAFC',
+              gap: '18px',
+              background: '#FFFFFF',
             }}
           >
             {messages.length === 0 ? (
-              <div style={{ marginTop: '8px' }}>
+              <div
+                style={{
+                  flex: 1,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  textAlign: 'center',
+                  padding: '12px 6px',
+                }}
+              >
                 <div
                   style={{
-                    padding: '14px',
-                    borderRadius: '14px',
-                    background: '#FFFFFF',
-                    border: '1px solid #E2E8F0',
-                    marginBottom: '14px',
+                    width: '48px',
+                    height: '48px',
+                    borderRadius: '50%',
+                    background: primaryColor,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: '16px',
+                    boxShadow: `0 6px 18px ${primaryColor}33`,
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                    <Bot size={18} color={primaryColor} />
-                    <span style={{ fontSize: '13.5px', fontWeight: 800, color: '#0F172A' }}>
-                      Ask anything about your restaurant
-                    </span>
-                  </div>
-                  <p style={{ margin: 0, fontSize: '12.5px', color: '#475569', lineHeight: 1.5 }}>
-                    I can analyze sales trends, kitchen timing, inventory, P&amp;L, and table performance with live interactive charts—or help update menu items and expenses with your approval.
-                  </p>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={QDINE_LOGO_URL}
+                    alt="Qdine"
+                    style={{ width: '32px', height: '32px', objectFit: 'contain' }}
+                  />
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
-                  {QUICK_PROMPTS.map((qp) => {
-                    const Icon = qp.icon;
-                    return (
-                      <button
-                        key={qp.label}
-                        type="button"
-                        onClick={() => handleSend(qp.query)}
-                        disabled={creditsExhausted || isLoading}
-                        style={{
-                          textAlign: 'left',
-                          padding: '10px',
-                          borderRadius: '12px',
-                          border: '1px solid #E2E8F0',
-                          background: '#FFFFFF',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          color: '#0F172A',
-                        }}
-                      >
-                        <Icon size={14} color={primaryColor} style={{ flexShrink: 0 }} />
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {qp.label}
-                        </span>
-                      </button>
-                    );
-                  })}
+                <h3
+                  style={{
+                    margin: '0 0 8px 0',
+                    fontSize: '18px',
+                    fontWeight: 800,
+                    color: '#0F172A',
+                    letterSpacing: '-0.02em',
+                  }}
+                >
+                  How can I help you today?
+                </h3>
+                <p
+                  style={{
+                    margin: '0 0 22px 0',
+                    fontSize: '13px',
+                    color: '#64748B',
+                    lineHeight: 1.5,
+                    maxWidth: '300px',
+                  }}
+                >
+                  Ask about sales, peak hours, menu products, orders, tables, or inventory.
+                </p>
+
+                <div
+                  style={{
+                    width: '100%',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  {QUICK_PROMPTS.map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      className="ai-prompt-pill"
+                      onClick={() => handleSend(prompt)}
+                      disabled={creditsExhausted || isLoading}
+                      style={{
+                        width: '100%',
+                        textAlign: 'left',
+                        padding: '13px 16px',
+                        borderRadius: '14px',
+                        border: '1px solid #E2E8F0',
+                        background: '#FFFFFF',
+                        color: '#334155',
+                        fontSize: '13px',
+                        fontWeight: 500,
+                        cursor: 'pointer',
+                        transition: 'border-color 0.15s ease, box-shadow 0.15s ease',
+                      }}
+                    >
+                      {prompt}
+                    </button>
+                  ))}
                 </div>
               </div>
             ) : (
-              messages.map((msg) => {
+              messages.map((msg, mIdx) => {
                 const isUser = msg.role === 'user';
+                const isLastAssistant = !isUser && mIdx === messages.length - 1;
+                const hasText = msg.parts.some(
+                  (p) => p.type === 'text' && p.text.trim().length > 0
+                );
+
+                if (isUser) {
+                  const userText = msg.parts
+                    .filter((p): p is Extract<typeof p, { type: 'text' }> => p.type === 'text')
+                    .map((p) => p.text)
+                    .join('\n');
+
+                  return (
+                    <div
+                      key={msg.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'flex-end',
+                        gap: '8px',
+                      }}
+                    >
+                      <div
+                        style={{
+                          maxWidth: '82%',
+                          padding: '9px 15px',
+                          borderRadius: '18px',
+                          background: primaryColor,
+                          color: '#FFFFFF',
+                          fontSize: '13px',
+                          fontWeight: 500,
+                          lineHeight: 1.45,
+                        }}
+                      >
+                        {userText}
+                      </div>
+                      <div
+                        style={{
+                          width: '26px',
+                          height: '26px',
+                          borderRadius: '50%',
+                          background: '#F1F5F9',
+                          border: '1px solid #E2E8F0',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                          color: '#475569',
+                        }}
+                      >
+                        {restaurant?.logo_url ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={restaurant.logo_url}
+                            alt="Store"
+                            style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }}
+                          />
+                        ) : (
+                          <User size={13} />
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+
                 return (
                   <div
                     key={msg.id}
                     style={{
                       display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: isUser ? 'flex-end' : 'flex-start',
+                      alignItems: 'flex-start',
+                      gap: '10px',
+                      width: '100%',
                     }}
                   >
                     <div
                       style={{
+                        width: '26px',
+                        height: '26px',
+                        borderRadius: '50%',
+                        background: primaryColor,
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '6px',
-                        marginBottom: '4px',
-                        fontSize: '11px',
-                        fontWeight: 700,
-                        color: '#64748B',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                        marginTop: '2px',
                       }}
                     >
-                      {isUser ? (
-                        <>
-                          <span>You</span>
-                          <User size={12} />
-                        </>
-                      ) : (
-                        <>
-                          <Bot size={12} color={primaryColor} />
-                          <span>Qdine AI</span>
-                        </>
-                      )}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={QDINE_LOGO_URL}
+                        alt="Qdine"
+                        style={{ width: '18px', height: '18px', objectFit: 'contain' }}
+                      />
                     </div>
 
-                    <div
-                      style={{
-                        maxWidth: isUser ? '85%' : '100%',
-                        width: isUser ? 'auto' : '100%',
-                        padding: isUser ? '10px 14px' : '12px 14px',
-                        borderRadius: isUser ? '16px 16px 4px 16px' : '16px 16px 16px 4px',
-                        background: isUser ? primaryColor : '#FFFFFF',
-                        color: isUser ? '#FFFFFF' : '#0F172A',
-                        border: isUser ? 'none' : '1px solid #E2E8F0',
-                        fontSize: '13px',
-                        lineHeight: 1.55,
-                        boxShadow: '0 2px 8px rgba(15, 23, 42, 0.04)',
-                      }}
-                    >
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <StepTimeline
+                        parts={msg.parts}
+                        isActiveStreaming={isLastAssistant && isLoading}
+                        primaryColor={primaryColor}
+                      />
+
                       {msg.parts.map((part, idx) => {
-                        if (part.type === 'text') {
-                          return (
-                            <div key={idx} style={{ whiteSpace: 'pre-wrap' }}>
-                              {part.text}
-                            </div>
-                          );
-                        }
                         if (isToolUIPart(part)) {
                           return (
                             <GenerativeToolRenderer
-                              key={(part as any).toolCallId || idx}
+                              key={part.toolCallId || idx}
                               part={part}
                               primaryColor={primaryColor}
-                              onApprove={(id) =>
-                                addToolApprovalResponse({ id, approved: true })
-                              }
-                              onDeny={(id) =>
-                                addToolApprovalResponse({ id, approved: false })
-                              }
+                              onApprove={(id) => addToolApprovalResponse({ id, approved: true })}
+                              onDeny={(id) => addToolApprovalResponse({ id, approved: false })}
                             />
+                          );
+                        }
+                        if (part.type === 'text' && part.text.trim()) {
+                          const isPartStreaming =
+                            isLastAssistant &&
+                            status === 'streaming' &&
+                            idx === msg.parts.length - 1;
+                          return (
+                            <div key={idx} style={{ marginTop: '8px' }}>
+                              <MarkdownRenderer
+                                content={part.text}
+                                isStreaming={isPartStreaming}
+                              />
+                            </div>
                           );
                         }
                         return null;
                       })}
+
+                      {hasText && !(isLastAssistant && isLoading) && (
+                        <div style={{ marginTop: '6px', display: 'flex', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyMessage(msg.id, msg.parts)}
+                            title="Copy response"
+                            style={{
+                              border: 'none',
+                              background: 'transparent',
+                              color: '#94A3B8',
+                              cursor: 'pointer',
+                              padding: '2px 4px',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontSize: '11px',
+                            }}
+                          >
+                            {copiedId === msg.id ? (
+                              <>
+                                <Check size={12} color={primaryColor} />
+                                <span style={{ color: primaryColor }}>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy size={12} />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
               })
             )}
 
+            {/* Immediate Thinking Steps while awaiting first assistant stream */}
+            {showSubmittedTimeline && (
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', width: '100%' }}>
+                <div
+                  style={{
+                    width: '26px',
+                    height: '26px',
+                    borderRadius: '50%',
+                    background: primaryColor,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    marginTop: '2px',
+                  }}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={QDINE_LOGO_URL}
+                    alt="Qdine"
+                    style={{ width: '18px', height: '18px', objectFit: 'contain' }}
+                  />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <StepTimeline isSubmittedOnly primaryColor={primaryColor} />
+                </div>
+              </div>
+            )}
+
             {error && (
               <div
                 style={{
                   padding: '10px 12px',
-                  borderRadius: '10px',
+                  borderRadius: '12px',
                   background: '#FEF2F2',
                   border: '1px solid #FECACA',
                   color: '#991B1B',
                   fontSize: '12.5px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '10px',
                 }}
               >
-                {error.message || 'Something went wrong. Please try again.'}
+                <span>{error.message || 'Something went wrong. Please try again.'}</span>
+                <button
+                  type="button"
+                  onClick={() => clearError()}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    color: '#991B1B',
+                    fontWeight: 700,
+                    fontSize: '11.5px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Dismiss
+                </button>
               </div>
             )}
 
             <div ref={messagesEndRef} />
           </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleSend();
-            }}
-            style={{
-              padding: '12px 14px',
-              background: '#FFFFFF',
-              borderTop: '1px solid #E2E8F0',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
+          {/* Rounded Input Composer */}
+          <div style={{ padding: '10px 14px 14px 14px', background: '#FFFFFF' }}>
             {creditsExhausted ? (
               <div
                 style={{
-                  flex: 1,
                   display: 'flex',
                   alignItems: 'center',
                   gap: '8px',
-                  padding: '10px 12px',
-                  borderRadius: '12px',
+                  padding: '12px 14px',
+                  borderRadius: '14px',
                   background: '#FEF2F2',
+                  border: '1px solid #FECACA',
                   color: '#991B1B',
                   fontSize: '12px',
                   fontWeight: 600,
@@ -476,68 +706,119 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                 <span>Monthly AI credits exhausted. Upgrade or contact admin.</span>
               </div>
             ) : (
-              <>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSend();
+                }}
+                style={{
+                  borderRadius: '18px',
+                  border: '1px solid #E2E8F0',
+                  background: '#F8FAFC',
+                  padding: '10px 12px 10px 14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                }}
+              >
                 <input
                   ref={inputRef}
                   type="text"
                   value={inputMessage}
                   onChange={(e) => setInputMessage(e.target.value)}
-                  placeholder="Ask about sales, top items, inventory, tables..."
+                  placeholder="Ask Qdine AI..."
                   disabled={isLoading}
                   style={{
-                    flex: 1,
-                    padding: '10px 14px',
-                    borderRadius: '12px',
-                    border: '1px solid #CBD5E1',
-                    fontSize: '13px',
+                    width: '100%',
+                    border: 'none',
+                    background: 'transparent',
+                    fontSize: '13.5px',
                     outline: 'none',
-                    background: '#F8FAFC',
                     color: '#0F172A',
                   }}
                 />
-                <button
-                  type="submit"
-                  disabled={!inputMessage.trim() || isLoading}
+
+                <div
                   style={{
-                    width: '38px',
-                    height: '38px',
-                    borderRadius: '12px',
-                    border: 'none',
-                    background: !inputMessage.trim() || isLoading ? '#CBD5E1' : primaryColor,
-                    color: '#FFFFFF',
-                    cursor: !inputMessage.trim() || isLoading ? 'not-allowed' : 'pointer',
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
+                    justifyContent: 'space-between',
                   }}
-                  aria-label="Send message"
                 >
-                  {isLoading ? <Send size={15} style={{ opacity: 0.6 }} /> : <ArrowUp size={16} />}
-                </button>
-              </>
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      padding: '4px 11px',
+                      borderRadius: '999px',
+                      border: '1px solid #E2E8F0',
+                      background: '#FFFFFF',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      color: '#64748B',
+                    }}
+                  >
+                    @ Qdine
+                  </span>
+
+                  {isLoading ? (
+                    <button
+                      type="button"
+                      onClick={() => stop()}
+                      style={{
+                        width: '32px',
+                        height: '32px',
+                        borderRadius: '50%',
+                        border: 'none',
+                        background: '#FEE2E2',
+                        color: '#DC2626',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                      title="Stop generating"
+                      aria-label="Stop generating"
+                    >
+                      <Square size={12} fill="#DC2626" />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={!inputMessage.trim()}
+                      style={{
+                        width: '32px',
+                        height: '32px',
+                        borderRadius: '50%',
+                        border: 'none',
+                        background: !inputMessage.trim() ? '#CBD5E1' : primaryColor,
+                        color: '#FFFFFF',
+                        cursor: !inputMessage.trim() ? 'not-allowed' : 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        transition: 'background 0.15s ease',
+                      }}
+                      aria-label="Send message"
+                    >
+                      <ArrowUp size={15} />
+                    </button>
+                  )}
+                </div>
+              </form>
             )}
-          </form>
+          </div>
         </div>
       )}
 
-      <style dangerouslySetInnerHTML={{ __html: `
-        .ai-analyst-hover-btn:hover {
-          width: 145px !important;
-          padding: 0 16px;
-          box-shadow: 0 6px 22px ${primaryColor}66 !important;
+      <style jsx global>{`
+        .ai-analyst-pill-btn:hover {
           transform: translateY(-2px);
+          box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22) !important;
         }
-        .ai-analyst-label {
-          opacity: 0;
-          font-weight: 700;
-          font-size: 14px;
-          margin-left: 8px;
-          transition: opacity 0.2s ease 0.08s;
-          pointer-events: none;
-        }
-        .ai-analyst-hover-btn:hover .ai-analyst-label {
-          opacity: 1;
+        .ai-prompt-pill:hover:not(:disabled) {
+          border-color: ${primaryColor}88 !important;
+          box-shadow: 0 3px 10px rgba(15, 23, 42, 0.05);
         }
         .ai-panel-backdrop {
           position: fixed;
@@ -558,7 +839,7 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
           bottom: 20px;
           right: 20px;
           width: min(440px, calc(100vw - 32px));
-          height: min(580px, calc(100vh - 40px));
+          height: min(610px, calc(100vh - 40px));
           z-index: 9999;
           transition: width 0.28s ease, height 0.28s ease;
         }
@@ -578,11 +859,19 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
             height: calc(100dvh - 20px) !important;
           }
         }
+        @keyframes aiShimmer {
+          0% { background-position: 200% 0; }
+          100% { background-position: -200% 0; }
+        }
+        @keyframes aiCursorBlink {
+          0%, 50% { opacity: 1; }
+          51%, 100% { opacity: 0; }
+        }
         @keyframes spin {
           0% { transform: rotate(0deg); }
           100% { transform: rotate(360deg); }
         }
-      ` }} />
+      `}</style>
     </>
   );
 }

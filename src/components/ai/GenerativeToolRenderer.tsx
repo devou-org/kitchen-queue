@@ -139,6 +139,16 @@ function KPIGrid({
   );
 }
 
+interface ToolPartShape {
+  type: string;
+  toolCallId?: string;
+  state?: string;
+  input?: unknown;
+  output?: unknown;
+  errorText?: string;
+  approval?: { id: string };
+}
+
 export function GenerativeToolRenderer({
   part,
   primaryColor = '#059669',
@@ -154,30 +164,39 @@ export function GenerativeToolRenderer({
     return null;
   }
 
-  const toolPart = part as any;
-  const toolName = getToolName(toolPart);
+  const toolPart = part as unknown as ToolPartShape;
+  const toolName = getToolName(part as Parameters<typeof getToolName>[0]);
   const label = TOOL_LABELS[toolName] || toolName;
 
-  // 1. Streaming / Running state
+  // 1. Streaming / Running state with shimmer skeleton
   if (toolPart.state === 'input-streaming' || toolPart.state === 'input-available') {
     return (
       <div
         style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '6px',
-          marginTop: '6px',
-          padding: '5px 10px',
-          borderRadius: '999px',
-          background: '#F1F5F9',
+          marginTop: '8px',
+          padding: '10px 12px',
+          borderRadius: '12px',
+          background: '#F8FAFC',
           border: '1px solid #E2E8F0',
-          fontSize: '11.5px',
-          fontWeight: 600,
-          color: '#334155',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px',
         }}
       >
-        <Loader2 size={12} style={{ animation: 'spin 1s linear infinite', color: primaryColor }} />
-        <span>{label}…</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 700, color: '#0F172A' }}>
+          <Loader2 size={14} style={{ animation: 'spin 0.9s linear infinite', color: primaryColor, flexShrink: 0 }} />
+          <span>{label}…</span>
+        </div>
+        <div
+          style={{
+            height: '8px',
+            width: '78%',
+            borderRadius: '999px',
+            background: 'linear-gradient(90deg, #E2E8F0 25%, #F1F5F9 50%, #E2E8F0 75%)',
+            backgroundSize: '200% 100%',
+            animation: 'aiShimmer 1.4s infinite linear',
+          }}
+        />
       </div>
     );
   }
@@ -318,7 +337,7 @@ export function GenerativeToolRenderer({
     return null;
   }
 
-  const out = toolPart.output as any;
+  const out = toolPart.output as Record<string, unknown> | undefined;
   if (!out) return null;
 
   // 4. Generative UI per domain tool output
@@ -419,7 +438,7 @@ export function GenerativeToolRenderer({
   }
 
   if (toolName === 'listLowStockIngredients') {
-    const items = Array.isArray(out) ? out : out.items || out.ingredients || [];
+    const items = (Array.isArray(out) ? out : out.items || out.ingredients || []) as Array<Record<string, unknown>>;
     if (items.length === 0) return null;
     return (
       <DynamicDataTable
@@ -516,7 +535,7 @@ export function GenerativeToolRenderer({
   if (
     ['getTablePerformance', 'getTopTablesByRevenue', 'getBottomTablesByRevenue'].includes(toolName)
   ) {
-    const rows = Array.isArray(out) ? out : out.tables || out.performance || [];
+    const rows = (Array.isArray(out) ? out : out.tables || out.performance || []) as Array<Record<string, unknown>>;
     if (rows.length > 0) {
       return (
         <AIAnalyticsChart
