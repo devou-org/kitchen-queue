@@ -1789,7 +1789,7 @@ export function OrderDetailsView({
                         <span style={{ fontWeight: 600, color: '#334155' }}>{entry.label}</span>
                       </div>
                       <span style={{ color: '#64748B', fontSize: '11px', whiteSpace: 'nowrap' }}>
-                        {formatDateTime(entry.ts!, restaurant?.timezone || 'Asia/Kolkata')}
+                        {formatDateTime(entry.ts!)}
                       </span>
                     </div>
                   ))}
