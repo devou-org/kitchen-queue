@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useId, useState, useCallback, useSyncExternalStore } from 'react';
+import React, { useEffect, useId, useState, useSyncExternalStore } from 'react';
 import { Check, Sparkles, X, ArrowRight } from 'lucide-react';
 
 const subscribeNoop = () => () => {};
@@ -98,12 +98,12 @@ export function AICoachMark({
     }
   }, [enabled, isWidgetOpen, storageKey]);
 
-  const handleClose = useCallback(() => {
+  const handleClose = () => {
     persistCoachMarkSeen(storageKey);
     setDismissedForKey(storageKey);
     onDismiss();
     anchorRef.current?.focus();
-  }, [anchorRef, onDismiss, storageKey]);
+  };
 
   // Close with Escape without blocking rest of page
   useEffect(() => {
@@ -111,12 +111,15 @@ export function AICoachMark({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        handleClose();
+        persistCoachMarkSeen(storageKey);
+        setDismissedForKey(storageKey);
+        onDismiss();
+        anchorRef.current?.focus();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [visible, handleClose]);
+  }, [visible, storageKey, onDismiss, anchorRef]);
 
   // Keep coach mark anchored to the "Ask AI" button on desktop and inside viewport on mobile
   useEffect(() => {
