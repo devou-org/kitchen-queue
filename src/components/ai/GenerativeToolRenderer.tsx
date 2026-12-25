@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { getToolName, type UIMessagePart, type UIDataTypes, type UITools } from 'ai';
+import { getToolName, type UIMessagePart, type UIDataTypes, type UITools } from 'ai/ui';
 import {
   AlertTriangle,
   CheckCircle2,

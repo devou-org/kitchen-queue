@@ -7,7 +7,7 @@ import {
   DefaultChatTransport,
   isToolUIPart,
   lastAssistantMessageIsCompleteWithApprovalResponses,
-} from 'ai';
+} from 'ai/ui';
 import {
   Bot,
   Send,
@@ -136,7 +136,6 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
 
   return (
     <>
-      {/* Floating Launcher Button */}
       {!isOpen && (
         <button
           type="button"
@@ -170,13 +169,11 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
         </button>
       )}
 
-      {/* Backdrop */}
       <div
         className={`ai-panel-backdrop ${isOpen ? 'visible' : ''}`}
         onClick={() => setIsOpen(false)}
       />
 
-      {/* Chat Panel */}
       {isOpen && (
         <div
           className={`ai-panel-wrap ${isExpanded ? 'expanded' : ''}`}
@@ -190,7 +187,6 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
             overflow: 'hidden',
           }}
         >
-          {/* Header */}
           <div
             style={{
               padding: '14px 16px',
@@ -273,7 +269,6 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
             </div>
           </div>
 
-          {/* Credits Bar */}
           {creditData && (
             <div style={{ padding: '8px 14px', borderBottom: '1px solid #F1F5F9', background: '#F8FAFC' }}>
               <AICreditProgressBar
@@ -283,7 +278,6 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
             </div>
           )}
 
-          {/* Messages Area */}
           <div
             style={{
               flex: 1,
@@ -449,7 +443,6 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Input Bar */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -528,7 +521,7 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
         </div>
       )}
 
-      <style jsx global>{`
+      <style dangerouslySetInnerHTML={{ __html: `
         .ai-analyst-hover-btn:hover {
           width: 145px !important;
           padding: 0 16px;
@@ -589,7 +582,7 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
           0% { transform: rotate(0deg); }
           100% { transform: rotate(360deg); }
         }
-      `}</style>
+      ` }} />
     </>
   );
 }

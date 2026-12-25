@@ -1,0 +1,13 @@
+
+> culinary-conductor@0.1.0 dev
+> next dev --webpack
+
+▲ Next.js 16.2.2 (webpack)
+- Local:         http://localhost:3000
+- Network:       http://192.168.10.1:3000
+- Environments: .env.local
+✓ Ready in 1316ms
+ ○ (pwa) PWA support is disabled.
+
+○ Compiling /[slug]/admin/login ...
+ GET /test/admin/login 404 in 15.6s (next.js: 14.0s, proxy.ts: 16ms, application-code: 1509ms)
