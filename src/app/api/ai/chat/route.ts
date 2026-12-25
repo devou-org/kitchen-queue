@@ -1,137 +1,102 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getRestaurantBySlug, pool } from '@/lib/db';
-import { requireAdmin } from '@/lib/auth';
-import { AIAnalystService } from '@/modules/ai/ai-analyst.service';
+import { createAgentUIStreamResponse } from 'ai';
+import { AIAccessControlService } from '@/modules/ai/security/ai-access-control.service';
 import { AIRepository } from '@/modules/ai/ai.repository';
+import { getRestaurantContext } from '@/modules/ai/services/restaurant-context.service';
+import { createAnalystAgent } from '@/modules/ai/agent';
+import { classifyAIError } from '@/modules/ai/errors/ai-error-handler';
 import { withObservability } from '@/lib/observability';
 
+export const dynamic = 'force-dynamic';
+
+const ANALYST_REQUEST_TYPE = 'BUSINESS_ANALYST_CHAT';
+
 async function _POST(request: NextRequest) {
+  const startTime = Date.now();
   try {
-    const slug = request.headers.get('x-restaurant-slug');
-    if (!slug) {
-      return NextResponse.json({ success: false, error: 'Restaurant slug is required in x-restaurant-slug header' }, { status: 400 });
+    const auth = await AIAccessControlService.resolveRequestAuth(request);
+    if (auth.errorResponse || !auth.restaurantId) {
+      return (
+        auth.errorResponse ||
+        NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 })
+      );
     }
 
-    const restaurant = await getRestaurantBySlug(slug);
-    if (!restaurant) {
-      return NextResponse.json({ success: false, error: 'Restaurant not found' }, { status: 404 });
-    }
-
-    const admin = await requireAdmin(request);
-    if (!admin || !admin.isAdmin) {
-      return NextResponse.json({ success: false, error: 'Unauthorized: AI Analyst is restricted to store administrators only' }, { status: 403 });
-    }
-
-    // Check AI credits status
-    const creditData = await AIRepository.getRestaurantAICredits(restaurant.id);
-    if (creditData.remaining_credits <= 0 || creditData.used_credits >= creditData.allocated_credits) {
+    const creditData = await AIRepository.getRestaurantAICredits(auth.restaurantId);
+    if (
+      creditData.remaining_credits <= 0 ||
+      creditData.used_credits >= creditData.allocated_credits
+    ) {
       return NextResponse.json(
         {
           success: false,
           creditsExhausted: true,
-          error: 'Credits used fully. If you want more, buy credits from admin. Credits reset every month.'
+          error:
+            'Credits used fully. If you want more, buy credits from admin. Credits reset every month.',
         },
         { status: 403 }
       );
     }
 
-    const body = await request.json();
-    const { message, sessionId } = body;
-
-    if (!message || typeof message !== 'string' || !message.trim()) {
-      return NextResponse.json({ success: false, error: 'Message is required' }, { status: 400 });
+    const body = await request.json().catch(() => ({}));
+    const messages = Array.isArray(body?.messages) ? body.messages : [];
+    if (messages.length === 0) {
+      return NextResponse.json(
+        { success: false, error: 'Messages array is required' },
+        { status: 400 }
+      );
     }
 
-    const result = await AIAnalystService.processChat({
-      restaurantId: restaurant.id,
-      userId: admin.userId,
-      isAdmin: admin.isAdmin,
-      permissions: admin.permissions,
-      sessionId,
-      message: message.trim()
+    const [profile, context, globalConfig] = await Promise.all([
+      AIAccessControlService.getAccessProfile({
+        restaurantId: auth.restaurantId,
+        isAdmin: Boolean(auth.isAdmin),
+        permissions: auth.permissions,
+      }),
+      getRestaurantContext(auth.restaurantId),
+      AIRepository.getGlobalConfig(),
+    ]);
+
+    const { agent, modelId } = createAnalystAgent({
+      restaurantId: auth.restaurantId,
+      userId: auth.userId,
+      restaurantName: context.rest.name || 'Restaurant',
+      businessDate: context.currentBusinessDate,
+      currency: context.rest.currency || 'INR',
+      timezone: context.rest.timezone || 'Asia/Kolkata',
+      profile,
+      overrideModel: globalConfig.model,
+      onFinishUsage: async ({ inputTokens, outputTokens, totalTokens }) => {
+        try {
+          await AIRepository.logRequestUsage({
+            restaurantId: auth.restaurantId,
+            requestType: ANALYST_REQUEST_TYPE,
+            model: modelId,
+            inputTokens,
+            outputTokens,
+            totalTokens,
+            status: 'SUCCESS',
+            responseTimeMs: Date.now() - startTime,
+          });
+        } catch (logErr) {
+          console.error('Failed to log AI usage:', logErr);
+        }
+      },
     });
 
-    return NextResponse.json(result);
-  } catch (error: any) {
-    console.error('API /api/ai/chat POST error:', error);
+    return await createAgentUIStreamResponse({
+      agent,
+      uiMessages: messages,
+      abortSignal: request.signal,
+    });
+  } catch (err: unknown) {
+    const classified = classifyAIError(err);
+    console.error('API /api/ai/chat POST error:', err);
     return NextResponse.json(
-      { success: false, error: error.message || 'Internal Server Error' },
-      { status: 500 }
+      { success: false, code: classified.code, error: classified.userMessage },
+      { status: classified.statusCode }
     );
-  }
-}
-
-async function _GET(request: NextRequest) {
-  try {
-    const slug = request.headers.get('x-restaurant-slug');
-    if (!slug) {
-      return NextResponse.json({ success: false, error: 'Restaurant slug required' }, { status: 400 });
-    }
-
-    const restaurant = await getRestaurantBySlug(slug);
-    if (!restaurant) {
-      return NextResponse.json({ success: false, error: 'Restaurant not found' }, { status: 404 });
-    }
-
-    const admin = await requireAdmin(request);
-    if (!admin || !admin.isAdmin) {
-      return NextResponse.json({ success: false, error: 'Unauthorized: AI Analyst is restricted to store administrators only' }, { status: 403 });
-    }
-
-    const { searchParams } = new URL(request.url);
-    const sessionId = searchParams.get('sessionId');
-
-    if (sessionId) {
-      const messages = await AIAnalystService.getSessionMessages(sessionId, 50);
-      return NextResponse.json({ success: true, messages });
-    }
-
-    // List recent sessions for restaurant
-    const sessionsRes = await pool.query(
-      `SELECT id, title, created_at, updated_at
-       FROM ai_chat_sessions
-       WHERE restaurant_id = $1
-       ORDER BY updated_at DESC
-       LIMIT 20`,
-      [restaurant.id]
-    );
-
-    return NextResponse.json({ success: true, sessions: sessionsRes.rows });
-  } catch (error: any) {
-    console.error('API /api/ai/chat GET error:', error);
-    return NextResponse.json(
-      { success: false, error: error.message || 'Failed to fetch chat data' },
-      { status: 500 }
-    );
-  }
-}
-
-async function _DELETE(request: NextRequest) {
-  try {
-    const slug = request.headers.get('x-restaurant-slug');
-    if (!slug) return NextResponse.json({ success: false, error: 'Restaurant slug required' }, { status: 400 });
-
-    const restaurant = await getRestaurantBySlug(slug);
-    if (!restaurant) return NextResponse.json({ success: false, error: 'Restaurant not found' }, { status: 404 });
-
-    const admin = await requireAdmin(request);
-    if (!admin || !admin.isAdmin) return NextResponse.json({ success: false, error: 'Unauthorized: AI Analyst is restricted to store administrators only' }, { status: 403 });
-
-    const { searchParams } = new URL(request.url);
-    const sessionId = searchParams.get('sessionId');
-
-    if (sessionId) {
-      await pool.query(`DELETE FROM ai_chat_sessions WHERE id = $1 AND restaurant_id = $2`, [sessionId, restaurant.id]);
-    } else {
-      await pool.query(`DELETE FROM ai_chat_sessions WHERE restaurant_id = $1`, [restaurant.id]);
-    }
-
-    return NextResponse.json({ success: true, message: 'Chat history deleted successfully' });
-  } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message || 'Failed to delete chat session' }, { status: 500 });
   }
 }
 
 export const POST = withObservability('/api/ai/chat', _POST);
-export const GET = withObservability('/api/ai/chat', _GET);
-export const DELETE = withObservability('/api/ai/chat', _DELETE);

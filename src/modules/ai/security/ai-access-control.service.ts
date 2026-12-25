@@ -2,7 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getRestaurantById, getRestaurantBySlug, getRestaurantModules } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { hasModulePermission } from '@/lib/admin-modules';
-import { AIModuleName } from '../modules/ai-module.interface';
+export type AIModuleName =
+  | 'sales'
+  | 'products'
+  | 'orders'
+  | 'finance'
+  | 'inventory'
+  | 'tables'
+  | 'knowledge'
+  | 'external';
 import { AIAgentError } from '../errors/ai-error-handler';
 
 export interface RestaurantAccessProfile {
