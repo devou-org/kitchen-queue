@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { useRouter, usePathname, useParams } from 'next/navigation';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
@@ -9,6 +9,7 @@ import { ClipboardList, Wallet, UtensilsCrossed, Box, Settings, Receipt, Users, 
 import { useRestaurant } from '@/hooks/useRestaurant';
 import { ServiceToggle } from '@/components/ServiceToggle';
 import { AIAnalystWidget } from '@/components/ai/AIAnalystWidget';
+import { AICoachMark, getAICoachMarkStorageKey, persistCoachMarkSeen } from '@/components/ai/AICoachMark';
 import { AdminLayoutProvider, useAdminLayout } from '@/context/AdminLayoutContext';
 import { LogoutConfirmModal } from '@/components/ui/LogoutConfirmModal';
 import { PrintStationListener } from '@/components/PrintStationListener';
@@ -23,6 +24,9 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isAiWidgetOpen, setIsAiWidgetOpen] = useState(false);
+  const [queuedAiPrompt, setQueuedAiPrompt] = useState<string | null>(null);
+  const askAiButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     try {
@@ -128,6 +132,35 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
   }, [pathname, slug, currentUser?.is_staff, router]);
 
   const isSuperAdminOrOwner = currentUser?.is_admin === true || (currentUser?.permissions && currentUser.permissions.includes('*'));
+  const hasAIAccess = Boolean(
+    !loading &&
+    !resLoading &&
+    currentUser &&
+    isSuperAdminOrOwner &&
+    !isMaximized &&
+    !pathname.includes('/admin/ai-analyst')
+  );
+  const coachMarkUserKey = currentUser?.id || currentUser?.userId || currentUser?.email;
+
+  const handleAiOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      setIsAiWidgetOpen(nextOpen);
+      if (nextOpen) {
+        persistCoachMarkSeen(getAICoachMarkStorageKey(coachMarkUserKey));
+      }
+    },
+    [coachMarkUserKey]
+  );
+
+  const handleTryAiFromCoachMark = useCallback(
+    (examplePrompt?: string) => {
+      if (examplePrompt) {
+        setQueuedAiPrompt(examplePrompt);
+      }
+      handleAiOpenChange(true);
+    },
+    [handleAiOpenChange]
+  );
 
   const allNavLinks = [
     ...(showOrdering ? [{ key: 'pos', name: 'POS', href: `/${slug}/admin/pos`, icon: <Store size={20} strokeWidth={2.5} /> }] : []),
@@ -508,6 +541,32 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
               </Link>
             );
           })}
+          {hasAIAccess && (
+            <button
+              ref={askAiButtonRef}
+              type="button"
+              className={`sidebar-link ${isAiWidgetOpen ? 'active' : ''}`}
+              onClick={() => {
+                setSidebarOpen(false);
+                handleAiOpenChange(true);
+              }}
+              title="Ask AI"
+              aria-label="Ask AI"
+              aria-expanded={isAiWidgetOpen}
+              style={{
+                width: '100%',
+                border: 'none',
+                background: isAiWidgetOpen ? undefined : 'transparent',
+                textAlign: 'left',
+                cursor: 'pointer',
+              }}
+            >
+              <span className="sidebar-link-icon">
+                <Sparkles size={20} strokeWidth={2.5} />
+              </span>
+              <span className="sidebar-link-text">Ask AI</span>
+            </button>
+          )}
         </nav>
         <div className="sidebar-footer-section" style={{ borderTop: '1px solid var(--border)', padding: isCollapsed ? '12px 8px' : '12px 14px' }}>
           {currentUser ? (
@@ -706,7 +765,26 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
         </div>
         {children}
         <PrintStationListener />
-        {!isMaximized && isSuperAdminOrOwner && pathname.includes('/admin/analytics') && !pathname.includes('/admin/ai-analyst') && <AIAnalystWidget />}
+        {hasAIAccess && (
+          <>
+            <AICoachMark
+              enabled={hasAIAccess}
+              isWidgetOpen={isAiWidgetOpen}
+              anchorRef={askAiButtonRef}
+              userIdentifier={coachMarkUserKey}
+              primaryColor={restaurant?.primary_color || '#059669'}
+              onTryIt={handleTryAiFromCoachMark}
+              onDismiss={() => {}}
+            />
+            <AIAnalystWidget
+              open={isAiWidgetOpen}
+              onOpenChange={handleAiOpenChange}
+              queuedPrompt={queuedAiPrompt}
+              onQueuedPromptConsumed={() => setQueuedAiPrompt(null)}
+              showFloatingTrigger={pathname.includes('/admin/analytics')}
+            />
+          </>
+        )}
       </main>
     </div>
 

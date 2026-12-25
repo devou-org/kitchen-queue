@@ -34,6 +34,8 @@ const TOOL_LABELS: Record<string, string> = {
   listCategories: 'Looking up categories',
   createCategory: 'Create menu category',
   deleteCategory: 'Delete menu category',
+  reorderCategories: 'Reorder menu categories',
+  reorderMenuItems: 'Reorder menu items',
   listOrders: 'Checking orders',
   getOrderStatus: 'Checking order status',
   getOrderAndKitchenTimingAnalytics: 'Analyzing kitchen timing',
@@ -45,6 +47,17 @@ const TOOL_LABELS: Record<string, string> = {
   getInventorySummary: 'Checking inventory health',
   listLowStockIngredients: 'Checking low-stock ingredients',
   updateIngredientStock: 'Update ingredient stock',
+  listIngredients: 'Looking up ingredients',
+  createIngredient: 'Create ingredient',
+  deleteIngredient: 'Delete ingredient',
+  listRecipes: 'Looking up recipes',
+  createRecipe: 'Create / update recipe',
+  deleteRecipe: 'Delete recipe',
+  listSuppliers: 'Looking up suppliers',
+  createSupplier: 'Create supplier',
+  deleteSupplier: 'Delete supplier',
+  recordWastage: 'Record wastage',
+  deletePurchaseOrder: 'Delete purchase order',
   getTableOccupancy: 'Checking live table occupancy',
   getTableTurnover: 'Calculating table turnover',
   getAverageTableTurnTime: 'Measuring table turn time',
@@ -146,7 +159,7 @@ interface ToolPartShape {
   input?: unknown;
   output?: unknown;
   errorText?: string;
-  approval?: { id: string };
+  approval?: { id: string; approved?: boolean };
 }
 
 export function GenerativeToolRenderer({
@@ -201,12 +214,42 @@ export function GenerativeToolRenderer({
     );
   }
 
-  // 2. Human-in-the-loop Approval Request
+  // 2. Human-in-the-loop Approval Request (Single or Bulk)
   if (toolPart.state === 'approval-requested' && toolPart.approval) {
     const approvalId = toolPart.approval.id;
     const isDelete = toolName.toLowerCase().includes('delete');
-    const inputEntries = Object.entries((toolPart.input as Record<string, unknown>) || {}).filter(
-      ([, v]) => v !== undefined && v !== ''
+    const rawInput = (toolPart.input as Record<string, unknown>) || {};
+
+    // Extract bulk entries if present
+    const bulkList: unknown[] | null = Array.isArray(rawInput.items)
+      ? rawInput.items
+      : Array.isArray(rawInput.names)
+      ? rawInput.names
+      : Array.isArray(rawInput.product_names_or_ids)
+      ? rawInput.product_names_or_ids
+      : Array.isArray(rawInput.category_names_or_ids)
+      ? rawInput.category_names_or_ids
+      : Array.isArray(rawInput.ordered_categories)
+      ? rawInput.ordered_categories
+      : Array.isArray(rawInput.ordered_items)
+      ? rawInput.ordered_items
+      : Array.isArray(rawInput.transaction_ids)
+      ? rawInput.transaction_ids
+      : null;
+
+    const isBulk = Boolean(bulkList && bulkList.length > 1);
+    const hiddenIdKeys = new Set(['id', 'transaction_id', 'transaction_ids']);
+    const isUuidLike = (val: unknown) =>
+      typeof val === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
+
+    const inputEntries = Object.entries(rawInput).filter(
+      ([k, v]) =>
+        v !== undefined &&
+        v !== '' &&
+        !hiddenIdKeys.has(k) &&
+        !isUuidLike(v) &&
+        !['items', 'names', 'product_names_or_ids', 'category_names_or_ids', 'ordered_categories', 'ordered_items'].includes(k)
     );
 
     return (
@@ -220,37 +263,254 @@ export function GenerativeToolRenderer({
           boxShadow: '0 4px 12px rgba(15, 23, 42, 0.06)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-          {isDelete ? (
-            <ShieldAlert size={16} color="#DC2626" />
-          ) : (
-            <AlertTriangle size={16} color="#D97706" />
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            marginBottom: '8px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            {isDelete ? (
+              <ShieldAlert size={16} color="#DC2626" style={{ flexShrink: 0 }} />
+            ) : (
+              <AlertTriangle size={16} color="#D97706" style={{ flexShrink: 0 }} />
+            )}
+            <span style={{ fontSize: '13px', fontWeight: 800, color: isDelete ? '#991B1B' : '#0F172A' }}>
+              {isBulk ? `Bulk Approval Required: ${label}` : `Approval Required: ${label}`}
+            </span>
+          </div>
+
+          {isBulk && bulkList && (
+            <span
+              style={{
+                fontSize: '10.5px',
+                fontWeight: 800,
+                padding: '2px 8px',
+                borderRadius: '999px',
+                background: isDelete ? '#FEE2E2' : `${primaryColor}18`,
+                color: isDelete ? '#B91C1C' : primaryColor,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              BULK • {bulkList.length} ENTRIES
+            </span>
           )}
-          <span style={{ fontSize: '13px', fontWeight: 800, color: isDelete ? '#991B1B' : '#0F172A' }}>
-            Approval Required: {label}
-          </span>
         </div>
 
-        {inputEntries.length > 0 && (
+        {bulkList && bulkList.length > 0 ? (
           <div
             style={{
+              maxHeight: '210px',
+              overflowY: 'auto',
               display: 'flex',
               flexDirection: 'column',
-              gap: '5px',
+              gap: '6px',
               padding: '8px 10px',
-              borderRadius: '8px',
-              background: '#FFFFFF',
+              borderRadius: '10px',
+              background: '#F8FAFC',
               border: '1px solid #E2E8F0',
               marginBottom: '10px',
             }}
           >
-            {inputEntries.map(([k, v]) => (
-              <div key={k} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', gap: '8px' }}>
-                <span style={{ color: '#64748B', fontWeight: 600 }}>{k.replace(/_/g, ' ')}</span>
-                <span style={{ color: '#0F172A', fontWeight: 700 }}>{String(v)}</span>
-              </div>
-            ))}
+            {bulkList.map((entry, idx) => {
+              if (typeof entry === 'string') {
+                const displayStr = isUuidLike(entry) ? `Selected item #${idx + 1}` : entry;
+                return (
+                  <div
+                    key={idx}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      fontSize: '12px',
+                      padding: '4px 6px',
+                      borderRadius: '6px',
+                      background: '#FFFFFF',
+                      border: '1px solid #F1F5F9',
+                    }}
+                  >
+                    <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#94A3B8', minWidth: '18px' }}>
+                      {idx + 1}.
+                    </span>
+                    <span style={{ fontWeight: 700, color: '#0F172A' }}>{displayStr}</span>
+                  </div>
+                );
+              }
+
+              const obj = (entry as Record<string, unknown>) || {};
+              const rawPrimary =
+                obj.target_name ??
+                obj.product_name ??
+                obj.ingredient_name ??
+                obj.po_number ??
+                obj.name ??
+                obj.product_name_or_id ??
+                obj.ingredient_name_or_id ??
+                obj.category;
+              const primaryLabel =
+                rawPrimary && !isUuidLike(rawPrimary) ? String(rawPrimary) : `Entry ${idx + 1}`;
+              const details = Object.entries(obj)
+                .filter(
+                  ([k, v]) =>
+                    ![
+                      'id',
+                      'target_name',
+                      'product_name',
+                      'ingredient_name',
+                      'po_number',
+                      'name',
+                      'product_name_or_id',
+                      'ingredient_name_or_id',
+                    ].includes(k) &&
+                    v !== undefined &&
+                    v !== '' &&
+                    !isUuidLike(v)
+                )
+                .map(([k, v]) => {
+                  if (k === 'price' || k === 'amount' || k === 'cost_per_unit' || k === 'total_amount') return `₹${v}`;
+                  if (k === 'new_quantity' || k === 'quantity') return `Qty: ${v}`;
+                  if (k === 'ingredients' && Array.isArray(v)) {
+                    return v
+                      .map((ing: Record<string, unknown>) => `${ing.ingredient_name}: ${ing.quantity}${ing.unit ? ` ${ing.unit}` : ''}`)
+                      .join(', ');
+                  }
+                  if (k === 'category') return String(v);
+                  return `${k.replace(/_/g, ' ')}: ${v}`;
+                })
+                .join(' • ');
+
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'baseline',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                    fontSize: '12px',
+                    padding: '5px 8px',
+                    borderRadius: '7px',
+                    background: '#FFFFFF',
+                    border: '1px solid #F1F5F9',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', minWidth: 0 }}>
+                    <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#94A3B8' }}>
+                      {idx + 1}.
+                    </span>
+                    <span style={{ fontWeight: 700, color: '#0F172A' }}>{primaryLabel}</span>
+                  </div>
+                  {details && (
+                    <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 600, textAlign: 'right' }}>
+                      {details}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>
+        ) : (
+          inputEntries.length > 0 && (
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '5px',
+                padding: '8px 10px',
+                borderRadius: '8px',
+                background: '#FFFFFF',
+                border: '1px solid #E2E8F0',
+                marginBottom: '10px',
+              }}
+            >
+              {inputEntries.map(([k, v]) => {
+                if (Array.isArray(v)) {
+                  return (
+                    <div
+                      key={k}
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px',
+                        fontSize: '12px',
+                        paddingTop: '2px',
+                      }}
+                    >
+                      <span style={{ color: '#64748B', fontWeight: 600 }}>{k.replace(/_/g, ' ')}</span>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px' }}>
+                        {v.map((item, idx) => {
+                          if (item && typeof item === 'object') {
+                            const rec = item as Record<string, unknown>;
+                            const labelText =
+                              rec.ingredient_name ?? rec.name ?? rec.product_name ?? `Item ${idx + 1}`;
+                            const qtyText =
+                              rec.quantity !== undefined
+                                ? `${rec.quantity}${rec.unit ? ` ${rec.unit}` : ''}`
+                                : rec.new_quantity !== undefined
+                                ? `Qty: ${rec.new_quantity}`
+                                : '';
+                            return (
+                              <span
+                                key={idx}
+                                style={{
+                                  padding: '3px 8px',
+                                  borderRadius: '6px',
+                                  background: '#F8FAFC',
+                                  border: '1px solid #E2E8F0',
+                                  fontSize: '11.5px',
+                                  fontWeight: 600,
+                                  color: '#0F172A',
+                                }}
+                              >
+                                {String(labelText)}
+                                {qtyText ? ` (${qtyText})` : ''}
+                              </span>
+                            );
+                          }
+                          return (
+                            <span
+                              key={idx}
+                              style={{
+                                padding: '3px 8px',
+                                borderRadius: '6px',
+                                background: '#F8FAFC',
+                                border: '1px solid #E2E8F0',
+                                fontSize: '11.5px',
+                                fontWeight: 600,
+                                color: '#0F172A',
+                              }}
+                            >
+                              {String(item)}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                }
+
+                const formattedVal =
+                  v && typeof v === 'object'
+                    ? Object.entries(v as Record<string, unknown>)
+                        .filter(([ok, ov]) => ok !== 'id' && ov !== undefined && !isUuidLike(ov))
+                        .map(([ok, ov]) => `${ok.replace(/_/g, ' ')}: ${ov}`)
+                        .join(', ')
+                    : ['price', 'amount', 'cost_per_unit', 'total_amount'].includes(k)
+                    ? `₹${v}`
+                    : String(v);
+
+                return (
+                  <div key={k} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', gap: '8px' }}>
+                    <span style={{ color: '#64748B', fontWeight: 600 }}>{k.replace(/_/g, ' ')}</span>
+                    <span style={{ color: '#0F172A', fontWeight: 700, textAlign: 'right' }}>{formattedVal}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )
         )}
 
         <div style={{ display: 'flex', gap: '8px' }}>
@@ -269,7 +529,7 @@ export function GenerativeToolRenderer({
               cursor: 'pointer',
             }}
           >
-            Approve & Execute
+            {isBulk && bulkList ? `Approve Bulk (${bulkList.length} entries)` : 'Approve & Execute'}
           </button>
           <button
             type="button"
@@ -288,6 +548,31 @@ export function GenerativeToolRenderer({
             Cancel
           </button>
         </div>
+      </div>
+    );
+  }
+
+  // 2b. Executing after approval response
+  if (toolPart.state === 'approval-responded') {
+    const approved = toolPart.approval?.approved !== false;
+    return (
+      <div
+        style={{
+          marginTop: '8px',
+          padding: '10px 12px',
+          borderRadius: '12px',
+          background: '#F8FAFC',
+          border: '1px solid #E2E8F0',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          fontSize: '12px',
+          fontWeight: 700,
+          color: '#0F172A',
+        }}
+      >
+        <Loader2 size={14} style={{ animation: 'spin 0.9s linear infinite', color: primaryColor, flexShrink: 0 }} />
+        <span>{approved ? `Executing ${label}…` : `Cancelling ${label}…`}</span>
       </div>
     );
   }
@@ -342,25 +627,45 @@ export function GenerativeToolRenderer({
   if (!out) return null;
 
   // 4. Generative UI per domain tool output
-  if (out.status === 'EXECUTED') {
+  if (out.status === 'EXECUTED' || out.status === 'FAILED') {
+    const isBulk = Boolean(out.bulk) || Number(out.totalRequested ?? 0) > 1;
+    const count = Number(out.count ?? 1);
+    const totalRequested = Number(out.totalRequested ?? count);
+    const failedList = Array.isArray(out.failed) ? out.failed : [];
+
     return (
       <div
         style={{
           display: 'inline-flex',
-          alignItems: 'center',
-          gap: '6px',
+          flexDirection: 'column',
+          gap: '4px',
           marginTop: '8px',
-          padding: '7px 11px',
+          padding: '8px 12px',
           borderRadius: '10px',
-          background: '#ECFDF5',
-          border: '1px solid #A7F3D0',
+          background: out.status === 'FAILED' ? '#FEF2F2' : '#ECFDF5',
+          border: out.status === 'FAILED' ? '1px solid #FECACA' : '1px solid #A7F3D0',
           fontSize: '12px',
           fontWeight: 700,
-          color: '#065F46',
+          color: out.status === 'FAILED' ? '#991B1B' : '#065F46',
         }}
       >
-        <CheckCircle2 size={14} color="#059669" />
-        <span>Completed: {label}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <CheckCircle2 size={14} color={out.status === 'FAILED' ? '#DC2626' : '#059669'} />
+          <span>
+            {isBulk
+              ? `Bulk ${label}: ${count} of ${totalRequested} entries completed`
+              : `Completed: ${label}`}
+          </span>
+        </div>
+        {failedList.length > 0 && (
+          <div style={{ fontSize: '11px', fontWeight: 600, color: '#B91C1C' }}>
+            {failedList.length} failed:{' '}
+            {failedList
+              .slice(0, 3)
+              .map((f: Record<string, unknown>) => String(f.error || 'Error'))
+              .join('; ')}
+          </div>
+        )}
       </div>
     );
   }

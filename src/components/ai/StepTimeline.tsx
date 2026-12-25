@@ -21,6 +21,8 @@ const STEP_LABELS: Record<string, { running: string; done: string; error: string
   listCategories: { running: 'Looking up categories', done: 'Looked up categories', error: 'Failed categories' },
   createCategory: { running: 'Creating category', done: 'Created category', error: 'Cancelled category creation' },
   deleteCategory: { running: 'Deleting category', done: 'Deleted category', error: 'Cancelled category deletion' },
+  reorderCategories: { running: 'Reordering categories', done: 'Reordered categories', error: 'Cancelled category reorder' },
+  reorderMenuItems: { running: 'Reordering menu items', done: 'Reordered menu items', error: 'Cancelled menu item reorder' },
   listOrders: { running: 'Checking recent orders', done: 'Checked recent orders', error: 'Failed orders lookup' },
   getOrderStatus: { running: 'Checking order status', done: 'Checked order status', error: 'Failed order status' },
   getOrderAndKitchenTimingAnalytics: { running: 'Analyzing kitchen timing', done: 'Analyzed kitchen timing', error: 'Failed kitchen timing' },
@@ -32,6 +34,17 @@ const STEP_LABELS: Record<string, { running: string; done: string; error: string
   getInventorySummary: { running: 'Checking inventory levels', done: 'Checked inventory levels', error: 'Failed inventory check' },
   listLowStockIngredients: { running: 'Checking low-stock items', done: 'Checked low-stock items', error: 'Failed low-stock check' },
   updateIngredientStock: { running: 'Updating ingredient stock', done: 'Updated ingredient stock', error: 'Cancelled stock update' },
+  listIngredients: { running: 'Looking up ingredients', done: 'Looked up ingredients', error: 'Failed ingredients lookup' },
+  createIngredient: { running: 'Creating ingredient', done: 'Created ingredient', error: 'Cancelled ingredient creation' },
+  deleteIngredient: { running: 'Deleting ingredient', done: 'Deleted ingredient', error: 'Cancelled ingredient deletion' },
+  listRecipes: { running: 'Looking up recipes', done: 'Looked up recipes', error: 'Failed recipes lookup' },
+  createRecipe: { running: 'Saving recipe', done: 'Saved recipe', error: 'Cancelled recipe creation' },
+  deleteRecipe: { running: 'Deleting recipe', done: 'Deleted recipe', error: 'Cancelled recipe deletion' },
+  listSuppliers: { running: 'Looking up suppliers', done: 'Looked up suppliers', error: 'Failed suppliers lookup' },
+  createSupplier: { running: 'Creating supplier', done: 'Created supplier', error: 'Cancelled supplier creation' },
+  deleteSupplier: { running: 'Deleting supplier', done: 'Deleted supplier', error: 'Cancelled supplier deletion' },
+  recordWastage: { running: 'Recording wastage', done: 'Recorded wastage', error: 'Cancelled wastage record' },
+  deletePurchaseOrder: { running: 'Deleting purchase order', done: 'Deleted purchase order', error: 'Cancelled PO deletion' },
   getTableOccupancy: { running: 'Checking table occupancy', done: 'Checked table occupancy', error: 'Failed table occupancy' },
   getTableTurnover: { running: 'Calculating table turnover', done: 'Calculated table turnover', error: 'Failed table turnover' },
   getAverageTableTurnTime: { running: 'Measuring turn time', done: 'Measured turn time', error: 'Failed turn time' },
@@ -48,7 +61,7 @@ const STEP_LABELS: Record<string, { running: string; done: string; error: string
   getWeather: { running: 'Checking local weather', done: 'Checked local weather', error: 'Failed weather check' },
 };
 
-interface TimelineStep {
+export interface TimelineStep {
   id: string;
   label: string;
   status: 'running' | 'done' | 'approval' | 'error';
@@ -57,11 +70,13 @@ interface TimelineStep {
 
 export function StepTimeline({
   parts,
+  customSteps,
   isActiveStreaming = false,
   isSubmittedOnly = false,
   primaryColor = '#059669',
 }: {
   parts?: UIMessagePart<UIDataTypes, UITools>[];
+  customSteps?: TimelineStep[];
   isActiveStreaming?: boolean;
   isSubmittedOnly?: boolean;
   primaryColor?: string;
@@ -83,6 +98,10 @@ export function StepTimeline({
     },
   ];
 
+  if (customSteps && customSteps.length > 0) {
+    steps.push(...customSteps);
+  }
+
   if (parts) {
     for (const part of parts) {
       if (!isToolUIPart(part)) continue;
@@ -93,32 +112,57 @@ export function StepTimeline({
         error: `Failed ${toolName}`,
       };
       const state = part.state;
+      const rawInput = (part as { input?: Record<string, unknown> }).input;
+      const bulkLen = Array.isArray(rawInput?.items)
+        ? rawInput.items.length
+        : Array.isArray(rawInput?.names)
+        ? rawInput.names.length
+        : Array.isArray(rawInput?.product_names_or_ids)
+        ? rawInput.product_names_or_ids.length
+        : Array.isArray(rawInput?.category_names_or_ids)
+        ? rawInput.category_names_or_ids.length
+        : Array.isArray(rawInput?.ordered_categories)
+        ? rawInput.ordered_categories.length
+        : Array.isArray(rawInput?.ordered_items)
+        ? rawInput.ordered_items.length
+        : Array.isArray(rawInput?.transaction_ids)
+        ? rawInput.transaction_ids.length
+        : 0;
+      const bulkSuffix = bulkLen > 1 ? ` (${bulkLen} entries)` : '';
 
       if (state === 'input-streaming' || state === 'input-available') {
         steps.push({
           id: part.toolCallId,
-          label: copy.running,
+          label: `${copy.running}${bulkSuffix}`,
           status: 'running',
           rightText: 'Running',
         });
       } else if (state === 'approval-requested') {
         steps.push({
           id: part.toolCallId,
-          label: copy.running,
+          label: `${copy.running}${bulkSuffix}`,
           status: 'approval',
-          rightText: 'Approval',
+          rightText: bulkLen > 1 ? 'Bulk Approval' : 'Approval',
+        });
+      } else if (state === 'approval-responded') {
+        const approved = (part as { approval?: { approved?: boolean } }).approval?.approved !== false;
+        steps.push({
+          id: part.toolCallId,
+          label: `${copy.running}${bulkSuffix}`,
+          status: 'running',
+          rightText: approved ? 'Executing' : 'Cancelling',
         });
       } else if (state === 'output-error' || state === 'output-denied') {
         steps.push({
           id: part.toolCallId,
-          label: copy.error,
+          label: `${copy.error}${bulkSuffix}`,
           status: 'error',
           rightText: state === 'output-denied' ? 'Cancelled' : 'Error',
         });
       } else {
         steps.push({
           id: part.toolCallId,
-          label: copy.done,
+          label: `${copy.done}${bulkSuffix}`,
           status: 'done',
           rightText: 'Ready',
         });

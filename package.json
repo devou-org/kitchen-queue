@@ -14,7 +14,7 @@
     "lint": "eslint",
     "migrate:bill-printer": "node scripts/run_migration_bill_printer.js",
     "migrate:bill-footer": "node scripts/run_migration_bill_footer.js",
-    "migrate:menu-order-timer": "node scripts/run_migration_products_and_order_timer.js"
+    "migrate:ai-cleanup": "node scripts/run_migration_drop_unused_ai_tables.js"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.149",

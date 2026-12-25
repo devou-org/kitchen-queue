@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { useChat } from '@ai-sdk/react';
 import {
   DefaultChatTransport,
+  isFileUIPart,
   isToolUIPart,
   lastAssistantMessageIsCompleteWithApprovalResponses,
 } from 'ai';
@@ -21,6 +22,7 @@ import {
   Square,
   Copy,
   Check,
+  Plus,
 } from 'lucide-react';
 import { useRestaurant } from '@/hooks/useRestaurant';
 import { AICreditProgressBar, AICreditData } from './AICreditProgressBar';
@@ -36,21 +38,90 @@ const QUICK_PROMPTS = [
   'What time of day do we make the most sales?',
 ];
 
-export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean }) {
+interface AttachedImage {
+  name: string;
+  mediaType: string;
+  dataUrl: string;
+}
+
+function QdineAvatar({
+  size,
+  primaryColor,
+}: {
+  size: number;
+  primaryColor: string;
+}) {
+  return (
+    <div
+      style={{
+        width: `${size}px`,
+        height: `${size}px`,
+        borderRadius: '50%',
+        background: primaryColor,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden',
+        flexShrink: 0,
+      }}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={QDINE_LOGO_URL}
+        alt="Qdine"
+        style={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          transform: 'scale(1.45)',
+        }}
+      />
+    </div>
+  );
+}
+
+export function AIAnalystWidget({
+  defaultOpen = false,
+  open,
+  onOpenChange,
+  queuedPrompt,
+  onQueuedPromptConsumed,
+  showFloatingTrigger = true,
+}: {
+  defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (nextOpen: boolean) => void;
+  queuedPrompt?: string | null;
+  onQueuedPromptConsumed?: () => void;
+  showFloatingTrigger?: boolean;
+}) {
   const { slug } = useParams();
   const slugStr = Array.isArray(slug) ? slug[0] : slug;
   const { restaurant } = useRestaurant();
   const primaryColor = restaurant?.primary_color || '#059669';
 
-  const [isOpen, setIsOpen] = useState(defaultOpen);
+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
+  const isOpen = open !== undefined ? open : internalOpen;
+  const setIsOpen = useCallback(
+    (next: boolean) => {
+      if (open === undefined) {
+        setInternalOpen(next);
+      }
+      onOpenChange?.(next);
+    },
+    [open, onOpenChange]
+  );
   const [isExpanded, setIsExpanded] = useState(false);
   const [inputMessage, setInputMessage] = useState('');
   const [creditData, setCreditData] = useState<AICreditData | null>(null);
   const [loadingCredit, setLoadingCredit] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [attachedImage, setAttachedImage] = useState<AttachedImage | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchCreditData = useCallback(async () => {
     if (!slugStr) return;
@@ -117,12 +188,82 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
     }
   }, [isOpen, isLoading]);
 
+  useEffect(() => {
+    if (isOpen && queuedPrompt && !isLoading) {
+      const textToSend = queuedPrompt.trim();
+      onQueuedPromptConsumed?.();
+      if (textToSend) {
+        clearError();
+        sendMessage({ text: textToSend });
+      }
+    }
+  }, [isOpen, queuedPrompt, isLoading, onQueuedPromptConsumed, clearError, sendMessage]);
+
+  const handleImageFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      setUploadError('Please select a valid image file (JPEG, PNG, or WebP).');
+      return;
+    }
+
+    setUploadError(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read image file.'));
+        reader.readAsDataURL(file);
+      });
+      setAttachedImage({
+        name: file.name,
+        mediaType: file.type || 'image/jpeg',
+        dataUrl,
+      });
+      inputRef.current?.focus();
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Failed to attach image.');
+    }
+  };
+
   const handleSend = (text?: string) => {
-    const content = (text ?? inputMessage).trim();
-    if (!content || isLoading) return;
+    if (isLoading) return;
+
+    const currentAttachment = !text ? attachedImage : null;
+    const rawPrompt = (text ?? inputMessage).trim();
+
+    if (!rawPrompt && !currentAttachment) return;
+
     clearError();
-    if (!text) setInputMessage('');
-    sendMessage({ text: content });
+    setUploadError(null);
+
+    if (!text) {
+      setInputMessage('');
+      setAttachedImage(null);
+    }
+
+    if (currentAttachment) {
+      const promptText =
+        rawPrompt ||
+        'Analyze this image, detect what it is (menu, expense receipt/bill, inventory/stock sheet, supplier card, or recipe), extract all entries, and prepare the appropriate action or bulk update.';
+
+      sendMessage({
+        text: promptText,
+        files: [
+          {
+            type: 'file',
+            mediaType: currentAttachment.mediaType,
+            filename: currentAttachment.name,
+            url: currentAttachment.dataUrl,
+          },
+        ],
+      });
+      return;
+    }
+
+    sendMessage({ text: rawPrompt });
   };
 
   const handleCopyMessage = (id: string, parts: typeof messages[number]['parts']) => {
@@ -143,14 +284,18 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
   );
 
   const lastMessage = messages[messages.length - 1];
+  const lastUserHasFile = Boolean(
+    lastMessage?.role === 'user' && lastMessage.parts.some((p) => isFileUIPart(p))
+  );
   const showSubmittedTimeline =
-    status === 'submitted' ||
-    (status === 'streaming' && lastMessage?.role === 'user');
+    lastMessage?.role === 'user' && (status === 'submitted' || status === 'streaming');
+
+  const canSend = Boolean(inputMessage.trim() || attachedImage);
 
   return (
     <>
       {/* Floating Pill Launcher Button */}
-      {!isOpen && (
+      {!isOpen && showFloatingTrigger && (
         <button
           type="button"
           onClick={() => setIsOpen(true)}
@@ -216,26 +361,7 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-              <div
-                style={{
-                  width: '28px',
-                  height: '28px',
-                  borderRadius: '50%',
-                  background: primaryColor,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  overflow: 'hidden',
-                  flexShrink: 0,
-                }}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={QDINE_LOGO_URL}
-                  alt="Qdine"
-                  style={{ width: '20px', height: '20px', objectFit: 'contain' }}
-                />
-              </div>
+              <QdineAvatar size={30} primaryColor={primaryColor} />
               <span
                 style={{
                   fontSize: '14.5px',
@@ -370,25 +496,8 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                   padding: '12px 6px',
                 }}
               >
-                <div
-                  style={{
-                    width: '48px',
-                    height: '48px',
-                    borderRadius: '50%',
-                    background: primaryColor,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    marginBottom: '16px',
-                    boxShadow: `0 6px 18px ${primaryColor}33`,
-                  }}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={QDINE_LOGO_URL}
-                    alt="Qdine"
-                    style={{ width: '32px', height: '32px', objectFit: 'contain' }}
-                  />
+                <div style={{ marginBottom: '16px', boxShadow: `0 6px 18px ${primaryColor}33`, borderRadius: '50%' }}>
+                  <QdineAvatar size={52} primaryColor={primaryColor} />
                 </div>
 
                 <h3
@@ -411,7 +520,7 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                     maxWidth: '300px',
                   }}
                 >
-                  Ask about sales, peak hours, menu products, orders, tables, or inventory.
+                  Ask about sales, peak hours, menu products, orders, tables, inventory—or attach any menu, receipt, or bill image.
                 </p>
 
                 <div
@@ -457,6 +566,7 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                 );
 
                 if (isUser) {
+                  const fileParts = msg.parts.filter(isFileUIPart);
                   const userText = msg.parts
                     .filter((p): p is Extract<typeof p, { type: 'text' }> => p.type === 'text')
                     .map((p) => p.text)
@@ -467,7 +577,7 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                       key={msg.id}
                       style={{
                         display: 'flex',
-                        alignItems: 'center',
+                        alignItems: 'flex-end',
                         justifyContent: 'flex-end',
                         gap: '8px',
                       }}
@@ -475,16 +585,40 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                       <div
                         style={{
                           maxWidth: '82%',
-                          padding: '9px 15px',
+                          padding: '9px 14px',
                           borderRadius: '18px',
                           background: primaryColor,
                           color: '#FFFFFF',
                           fontSize: '13px',
                           fontWeight: 500,
                           lineHeight: 1.45,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px',
                         }}
                       >
-                        {userText}
+                        {fileParts.map((fp, idx) => (
+                          <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={fp.url}
+                              alt={fp.filename || 'Uploaded image'}
+                              style={{
+                                width: '48px',
+                                height: '48px',
+                                borderRadius: '8px',
+                                objectFit: 'cover',
+                                border: '1px solid rgba(255,255,255,0.35)',
+                              }}
+                            />
+                            {fp.filename && (
+                              <span style={{ fontSize: '11.5px', fontWeight: 700, opacity: 0.92 }}>
+                                {fp.filename}
+                              </span>
+                            )}
+                          </div>
+                        ))}
+                        {userText && <span>{userText}</span>}
                       </div>
                       <div
                         style={{
@@ -515,6 +649,11 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                   );
                 }
 
+                const prevMsg = mIdx > 0 ? messages[mIdx - 1] : null;
+                const prevHasFile = Boolean(
+                  prevMsg?.role === 'user' && prevMsg.parts.some((p) => isFileUIPart(p))
+                );
+
                 return (
                   <div
                     key={msg.id}
@@ -525,30 +664,25 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                       width: '100%',
                     }}
                   >
-                    <div
-                      style={{
-                        width: '26px',
-                        height: '26px',
-                        borderRadius: '50%',
-                        background: primaryColor,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                        marginTop: '2px',
-                      }}
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={QDINE_LOGO_URL}
-                        alt="Qdine"
-                        style={{ width: '18px', height: '18px', objectFit: 'contain' }}
-                      />
+                    <div style={{ marginTop: '2px' }}>
+                      <QdineAvatar size={28} primaryColor={primaryColor} />
                     </div>
 
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <StepTimeline
                         parts={msg.parts}
+                        customSteps={
+                          prevHasFile
+                            ? [
+                                {
+                                  id: 'analyze-image',
+                                  label: 'Analyzed uploaded image',
+                                  status: 'done',
+                                  rightText: 'Ready',
+                                },
+                              ]
+                            : undefined
+                        }
                         isActiveStreaming={isLastAssistant && isLoading}
                         primaryColor={primaryColor}
                       />
@@ -623,33 +757,31 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
             {/* Immediate Thinking Steps while awaiting first assistant stream */}
             {showSubmittedTimeline && (
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', width: '100%' }}>
-                <div
-                  style={{
-                    width: '26px',
-                    height: '26px',
-                    borderRadius: '50%',
-                    background: primaryColor,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                    marginTop: '2px',
-                  }}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={QDINE_LOGO_URL}
-                    alt="Qdine"
-                    style={{ width: '18px', height: '18px', objectFit: 'contain' }}
-                  />
+                <div style={{ marginTop: '2px' }}>
+                  <QdineAvatar size={28} primaryColor={primaryColor} />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <StepTimeline isSubmittedOnly primaryColor={primaryColor} />
+                  <StepTimeline
+                    customSteps={
+                      lastUserHasFile
+                        ? [
+                            {
+                              id: 'analyze-image',
+                              label: 'Analyzing uploaded image & detecting type',
+                              status: 'running',
+                              rightText: 'Scanning',
+                            },
+                          ]
+                        : undefined
+                    }
+                    isSubmittedOnly
+                    primaryColor={primaryColor}
+                  />
                 </div>
               </div>
             )}
 
-            {error && (
+            {(error || uploadError) && (
               <div
                 style={{
                   padding: '10px 12px',
@@ -664,10 +796,13 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                   gap: '10px',
                 }}
               >
-                <span>{error.message || 'Something went wrong. Please try again.'}</span>
+                <span>{uploadError || error?.message || 'Something went wrong. Please try again.'}</span>
                 <button
                   type="button"
-                  onClick={() => clearError()}
+                  onClick={() => {
+                    setUploadError(null);
+                    clearError();
+                  }}
                   style={{
                     border: 'none',
                     background: 'transparent',
@@ -721,12 +856,77 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                   gap: '10px',
                 }}
               >
+                {/* Pending Attached Image Preview Chip */}
+                {attachedImage && (
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      alignSelf: 'flex-start',
+                      padding: '4px 8px 4px 4px',
+                      borderRadius: '10px',
+                      background: '#FFFFFF',
+                      border: '1px solid #E2E8F0',
+                    }}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={attachedImage.dataUrl}
+                      alt={attachedImage.name}
+                      style={{
+                        width: '32px',
+                        height: '32px',
+                        borderRadius: '7px',
+                        objectFit: 'cover',
+                      }}
+                    />
+                    <span
+                      style={{
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        color: '#334155',
+                        maxWidth: '180px',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {attachedImage.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setAttachedImage(null)}
+                      title="Remove image"
+                      style={{
+                        border: 'none',
+                        background: '#F1F5F9',
+                        color: '#64748B',
+                        width: '18px',
+                        height: '18px',
+                        borderRadius: '50%',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        padding: 0,
+                      }}
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                )}
+
                 <input
                   ref={inputRef}
                   type="text"
                   value={inputMessage}
                   onChange={(e) => setInputMessage(e.target.value)}
-                  placeholder="Ask Qdine AI..."
+                  placeholder={
+                    attachedImage
+                      ? 'Add instructions (or press Send to auto-detect)...'
+                      : 'Ask Qdine AI...'
+                  }
                   disabled={isLoading}
                   style={{
                     width: '100%',
@@ -738,6 +938,14 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                   }}
                 />
 
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/*"
+                  onChange={handleImageFileSelected}
+                  style={{ display: 'none' }}
+                />
+
                 <div
                   style={{
                     display: 'flex',
@@ -745,21 +953,45 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                     justifyContent: 'space-between',
                   }}
                 >
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      padding: '4px 11px',
-                      borderRadius: '999px',
-                      border: '1px solid #E2E8F0',
-                      background: '#FFFFFF',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      color: '#64748B',
-                    }}
-                  >
-                    @ Qdine
-                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={isLoading}
+                      title="Attach image (menu, receipt, bill, inventory)"
+                      aria-label="Attach image"
+                      style={{
+                        width: '28px',
+                        height: '28px',
+                        borderRadius: '50%',
+                        border: '1px solid #E2E8F0',
+                        background: '#FFFFFF',
+                        color: '#475569',
+                        cursor: isLoading ? 'not-allowed' : 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Plus size={15} />
+                    </button>
+
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        padding: '4px 11px',
+                        borderRadius: '999px',
+                        border: '1px solid #E2E8F0',
+                        background: '#FFFFFF',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        color: '#64748B',
+                      }}
+                    >
+                      @ Qdine
+                    </span>
+                  </div>
 
                   {isLoading ? (
                     <button
@@ -785,15 +1017,15 @@ export function AIAnalystWidget({ defaultOpen = false }: { defaultOpen?: boolean
                   ) : (
                     <button
                       type="submit"
-                      disabled={!inputMessage.trim()}
+                      disabled={!canSend}
                       style={{
                         width: '32px',
                         height: '32px',
                         borderRadius: '50%',
                         border: 'none',
-                        background: !inputMessage.trim() ? '#CBD5E1' : primaryColor,
+                        background: !canSend ? '#CBD5E1' : primaryColor,
                         color: '#FFFFFF',
-                        cursor: !inputMessage.trim() ? 'not-allowed' : 'pointer',
+                        cursor: !canSend ? 'not-allowed' : 'pointer',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
