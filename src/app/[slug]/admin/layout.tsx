@@ -162,6 +162,18 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
     [handleAiOpenChange]
   );
 
+  useEffect(() => {
+    if (!hasAIAccess) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        handleAiOpenChange(!isAiWidgetOpen);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hasAIAccess, isAiWidgetOpen, handleAiOpenChange]);
+
   const allNavLinks = [
     ...(showOrdering ? [{ key: 'pos', name: 'POS', href: `/${slug}/admin/pos`, icon: <Store size={20} strokeWidth={2.5} /> }] : []),
     ...(showOrdering ? [{ key: 'orders', name: 'Orders', href: `/${slug}/admin/orders`, icon: <ClipboardList size={20} strokeWidth={2.5} /> }] : []),
@@ -545,26 +557,63 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
             <button
               ref={askAiButtonRef}
               type="button"
-              className={`sidebar-link ${isAiWidgetOpen ? 'active' : ''}`}
               onClick={() => {
                 setSidebarOpen(false);
                 handleAiOpenChange(true);
               }}
-              title="Ask AI"
+              title="Ask AI (⌘K)"
               aria-label="Ask AI"
               aria-expanded={isAiWidgetOpen}
               style={{
-                width: '100%',
-                border: 'none',
-                background: isAiWidgetOpen ? undefined : 'transparent',
-                textAlign: 'left',
+                width: isCollapsed ? '44px' : 'calc(100% - 24px)',
+                height: '40px',
+                margin: isCollapsed ? '8px auto 0' : '10px 12px 0',
+                padding: isCollapsed ? '0' : '0 14px',
+                borderRadius: '9999px',
+                border: `2px solid ${restaurant?.primary_color || 'var(--primary, #059669)'}`,
+                background: '#FFFFFF',
+                color: '#0F172A',
                 cursor: 'pointer',
+                boxShadow: '0 4px 14px rgba(15, 23, 42, 0.08)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isCollapsed ? 'center' : 'space-between',
+                gap: '8px',
+                fontSize: '13.5px',
+                fontWeight: 700,
+                transition: 'transform 0.15s ease, box-shadow 0.15s ease',
               }}
             >
-              <span className="sidebar-link-icon">
-                <Sparkles size={20} strokeWidth={2.5} />
+              <span style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
+                <Sparkles
+                  size={16}
+                  fill={restaurant?.primary_color || '#059669'}
+                  color={restaurant?.primary_color || '#059669'}
+                  style={{ flexShrink: 0 }}
+                />
+                {!isCollapsed && (
+                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    Ask AI
+                  </span>
+                )}
               </span>
-              <span className="sidebar-link-text">Ask AI</span>
+              {!isCollapsed && (
+                <kbd
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    padding: '2px 6px',
+                    borderRadius: '9999px',
+                    background: '#F1F5F9',
+                    color: '#475569',
+                    border: '1px solid #E2E8F0',
+                    fontFamily: 'inherit',
+                    lineHeight: 1.2,
+                  }}
+                >
+                  ⌘K
+                </kbd>
+              )}
             </button>
           )}
         </nav>

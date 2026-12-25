@@ -89,7 +89,9 @@ const TOOL_RBAC_REQUIREMENT: Record<string, string> = {
   getTableCapacityPerformance: 'tables',
   getRevenuePerTableHour: 'tables',
   getTableOperationsInsights: 'tables',
-  // Knowledge & External
+  // Knowledge, Settings & External
+  getRestaurantSettings: 'settings',
+  updateRestaurantSettings: 'settings',
   searchRestaurantKnowledge: 'settings',
   getHolidays: 'analytics',
   getWeather: 'analytics',

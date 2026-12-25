@@ -68,6 +68,7 @@ export const MUTATING_TOOL_NAMES = new Set([
   'deleteSupplier',
   'recordWastage',
   'deletePurchaseOrder',
+  'updateRestaurantSettings',
   'createExpense',
   'deleteExpense',
 ]);
@@ -1343,7 +1344,150 @@ export function buildAuthorizedAnalystTools(params: {
       execute: async (args) => OperationsAnalyticsService.getTableOperationsInsights(restaurantId, args),
     }),
 
-    // ── Knowledge & External ────────────────────────────────────────────────
+    // ── Knowledge, Settings (Non-Hardware) & External ───────────────────────
+    getRestaurantSettings: tool({
+      description:
+        'Returns current restaurant Profile & Contact, Branding, Menu/Bill display, and Operating Hours (excludes hardware/printer settings).',
+      inputSchema: z.object({}),
+      execute: async () => {
+        const res = await pool.query(
+          `SELECT name, phone, address, country, country_code, state, state_code, district, city,
+                  latitude, longitude, logo_url, primary_color, secondary_color,
+                  menu_layout, menu_title, menu_description, bill_header_display, bill_footer_message,
+                  timezone, opening_time, closing_time, rollover_time, is_service_active, service_message
+           FROM restaurants WHERE id = $1 LIMIT 1`,
+          [restaurantId]
+        );
+        const r = res.rows[0];
+        if (!r) return { error: 'Restaurant not found.' };
+        return {
+          profile: {
+            name: r.name,
+            phone: r.phone || '',
+            address: r.address || '',
+            country: r.country || '',
+            state: r.state || '',
+            district: r.district || '',
+            city: r.city || '',
+            latitude: r.latitude != null ? Number(r.latitude) : null,
+            longitude: r.longitude != null ? Number(r.longitude) : null,
+          },
+          branding: {
+            logo_url: r.logo_url || '',
+            primary_color: r.primary_color || '',
+            secondary_color: r.secondary_color || '',
+            menu_layout: r.menu_layout || '',
+            menu_title: r.menu_title || '',
+            menu_description: r.menu_description || '',
+            bill_header_display: r.bill_header_display || 'BOTH',
+            bill_footer_message: r.bill_footer_message || '',
+          },
+          operations: {
+            timezone: r.timezone || 'Asia/Kolkata',
+            opening_time: r.opening_time || null,
+            closing_time: r.closing_time || null,
+            rollover_time: r.rollover_time || null,
+            is_service_active: Boolean(r.is_service_active),
+            service_message: r.service_message || '',
+          },
+        };
+      },
+    }),
+
+    updateRestaurantSettings: tool({
+      description:
+        'Updates restaurant Profile & Contact, Branding, Menu/Bill display, or Operating Hours & Service Status. Does NOT allow editing hardware, printers, KDS, or auto-print settings. Requires user approval.',
+      inputSchema: z.object({
+        // Profile & Contact
+        name: z.string().min(1).optional(),
+        phone: z.string().optional(),
+        address: z.string().optional(),
+        country: z.string().optional(),
+        country_code: z.string().optional(),
+        state: z.string().optional(),
+        state_code: z.string().optional(),
+        district: z.string().optional(),
+        city: z.string().optional(),
+        latitude: z.number().optional(),
+        longitude: z.number().optional(),
+        // Branding & Menu/Bill Display
+        logo_url: z.string().optional(),
+        primary_color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Must be a 6-digit hex color like #059669').optional(),
+        secondary_color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Must be a 6-digit hex color like #FFFFFF').optional(),
+        menu_layout: z.string().optional(),
+        menu_title: z.string().optional(),
+        menu_description: z.string().optional(),
+        bill_header_display: z.enum(['BOTH', 'NAME', 'LOGO']).optional(),
+        bill_footer_message: z.string().optional(),
+        // Hours & Service Status
+        timezone: z.string().optional(),
+        opening_time: z.string().optional().describe('HH:MM or HH:MM:SS 24-hour time'),
+        closing_time: z.string().optional().describe('HH:MM or HH:MM:SS 24-hour time'),
+        rollover_time: z.string().optional().describe('HH:MM or HH:MM:SS 24-hour time'),
+        is_service_active: z.boolean().optional(),
+        service_message: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const allowedColumns: Array<{ key: keyof typeof args; col: string; transform?: (v: unknown) => unknown }> = [
+          { key: 'name', col: 'name', transform: (v) => String(v).trim() },
+          { key: 'phone', col: 'phone', transform: (v) => String(v).trim() || null },
+          { key: 'address', col: 'address', transform: (v) => String(v).trim() || null },
+          { key: 'country', col: 'country', transform: (v) => String(v).trim() || null },
+          { key: 'country_code', col: 'country_code', transform: (v) => String(v).trim() || null },
+          { key: 'state', col: 'state', transform: (v) => String(v).trim() || null },
+          { key: 'state_code', col: 'state_code', transform: (v) => String(v).trim() || null },
+          { key: 'district', col: 'district', transform: (v) => String(v).trim() || null },
+          { key: 'city', col: 'city', transform: (v) => String(v).trim() || null },
+          { key: 'latitude', col: 'latitude', transform: (v) => Number(v) },
+          { key: 'longitude', col: 'longitude', transform: (v) => Number(v) },
+          { key: 'logo_url', col: 'logo_url', transform: (v) => String(v).trim() || null },
+          { key: 'primary_color', col: 'primary_color' },
+          { key: 'secondary_color', col: 'secondary_color' },
+          { key: 'menu_layout', col: 'menu_layout', transform: (v) => String(v).trim() || null },
+          { key: 'menu_title', col: 'menu_title', transform: (v) => String(v).trim() || null },
+          { key: 'menu_description', col: 'menu_description', transform: (v) => String(v).trim() || null },
+          { key: 'bill_header_display', col: 'bill_header_display' },
+          { key: 'bill_footer_message', col: 'bill_footer_message', transform: (v) => String(v).trim() || null },
+          { key: 'timezone', col: 'timezone', transform: (v) => String(v).trim() },
+          { key: 'opening_time', col: 'opening_time', transform: (v) => String(v).trim() },
+          { key: 'closing_time', col: 'closing_time', transform: (v) => String(v).trim() },
+          { key: 'rollover_time', col: 'rollover_time', transform: (v) => String(v).trim() },
+          { key: 'is_service_active', col: 'is_service_active', transform: (v) => Boolean(v) },
+          { key: 'service_message', col: 'service_message', transform: (v) => String(v).trim() || null },
+        ];
+
+        const setClauses: string[] = [];
+        const values: unknown[] = [];
+        const updatedFields: Record<string, unknown> = {};
+
+        for (const item of allowedColumns) {
+          const rawVal = args[item.key];
+          if (rawVal !== undefined) {
+            const val = item.transform ? item.transform(rawVal) : rawVal;
+            values.push(val);
+            setClauses.push(`${item.col} = $${values.length}`);
+            updatedFields[item.key] = val;
+          }
+        }
+
+        if (setClauses.length === 0) {
+          return { error: 'No settings fields were provided to update.' };
+        }
+
+        values.push(restaurantId);
+        await pool.query(
+          `UPDATE restaurants SET ${setClauses.join(', ')}, updated_at = NOW() WHERE id = $${values.length}`,
+          values
+        );
+
+        return {
+          status: 'EXECUTED',
+          action: 'updateRestaurantSettings',
+          updated_fields: updatedFields,
+        };
+      },
+    }),
+
     searchRestaurantKnowledge: tool({
       description: 'Returns restaurant configuration, operating hours, active staff count, and menu categories.',
       inputSchema: z.object({

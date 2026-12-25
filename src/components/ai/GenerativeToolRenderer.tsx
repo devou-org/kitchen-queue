@@ -70,6 +70,8 @@ const TOOL_LABELS: Record<string, string> = {
   getRevenuePerTableHour: 'Calculating revenue per table hour',
   getTableOperationsInsights: 'Analyzing floor operations',
   searchRestaurantKnowledge: 'Checking restaurant config',
+  getRestaurantSettings: 'Loading restaurant settings',
+  updateRestaurantSettings: 'Update restaurant settings',
   getHolidays: 'Checking public holidays',
   getWeather: 'Checking local weather',
 };

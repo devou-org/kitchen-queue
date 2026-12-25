@@ -306,25 +306,25 @@ export function AIAnalystWidget({
             right: '24px',
             zIndex: 9998,
             height: '44px',
-            padding: '0 18px',
-            borderRadius: '999px',
-            border: 'none',
-            background: primaryColor,
-            color: '#FFFFFF',
-            boxShadow: '0 8px 24px rgba(15, 23, 42, 0.16)',
+            padding: '0 16px',
+            borderRadius: '9999px',
+            border: `2px solid ${primaryColor}`,
+            background: '#FFFFFF',
+            color: '#0F172A',
+            boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
             cursor: 'pointer',
             display: 'flex',
             alignItems: 'center',
-            gap: '8px',
-            fontSize: '13.5px',
+            gap: '7px',
+            fontSize: '14px',
             fontWeight: 700,
             letterSpacing: '-0.01em',
             transition: 'transform 0.2s ease, box-shadow 0.2s ease',
           }}
           aria-label="Open AI Analyst"
         >
-          <Bot size={16} />
-          <span>AI Analyst</span>
+          <Sparkles size={16} fill={primaryColor} color={primaryColor} />
+          <span>AI</span>
         </button>
       )}
 

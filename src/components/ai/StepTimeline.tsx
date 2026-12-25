@@ -57,6 +57,8 @@ const STEP_LABELS: Record<string, { running: string; done: string; error: string
   getRevenuePerTableHour: { running: 'Calculating RevPASH', done: 'Calculated RevPASH', error: 'Failed RevPASH' },
   getTableOperationsInsights: { running: 'Analyzing floor insights', done: 'Analyzed floor insights', error: 'Failed floor insights' },
   searchRestaurantKnowledge: { running: 'Checking restaurant config', done: 'Checked restaurant config', error: 'Failed config check' },
+  getRestaurantSettings: { running: 'Loading restaurant settings', done: 'Loaded restaurant settings', error: 'Failed loading settings' },
+  updateRestaurantSettings: { running: 'Updating restaurant settings', done: 'Updated restaurant settings', error: 'Cancelled settings update' },
   getHolidays: { running: 'Checking public holidays', done: 'Checked public holidays', error: 'Failed holiday check' },
   getWeather: { running: 'Checking local weather', done: 'Checked local weather', error: 'Failed weather check' },
 };
