@@ -203,6 +203,7 @@ export function GenerativeToolRenderer({
 
   // 2. Human-in-the-loop Approval Request
   if (toolPart.state === 'approval-requested' && toolPart.approval) {
+    const approvalId = toolPart.approval.id;
     const isDelete = toolName.toLowerCase().includes('delete');
     const inputEntries = Object.entries((toolPart.input as Record<string, unknown>) || {}).filter(
       ([, v]) => v !== undefined && v !== ''
@@ -255,7 +256,7 @@ export function GenerativeToolRenderer({
         <div style={{ display: 'flex', gap: '8px' }}>
           <button
             type="button"
-            onClick={() => onApprove(toolPart.approval.id)}
+            onClick={() => onApprove(approvalId)}
             style={{
               flex: 1,
               padding: '7px 12px',
@@ -272,7 +273,7 @@ export function GenerativeToolRenderer({
           </button>
           <button
             type="button"
-            onClick={() => onDeny(toolPart.approval.id)}
+            onClick={() => onDeny(approvalId)}
             style={{
               padding: '7px 12px',
               borderRadius: '8px',
