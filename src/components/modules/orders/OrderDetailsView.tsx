@@ -105,6 +105,7 @@ export function OrderDetailsView({
   const [isStatusUpdating, setIsStatusUpdating] = useState(false);
   const [isCancelUpdating, setIsCancelUpdating] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
 
   const isAnyActionBusy = isStatusUpdating || isCancelUpdating || loading;
@@ -1232,6 +1233,8 @@ export function OrderDetailsView({
                     return isKot ? st === 'SERVED' : ['READY', 'SERVED'].includes(st);
                   }).length;
                   const isAllReady = itemsInCounter.length > 0 && readyCount === itemsInCounter.length;
+                  const isOrderCancelledOrClosed = ['CANCELLED', 'CLOSED'].includes((order.status || '').toUpperCase());
+                  const isAllCancelled = itemsInCounter.length > 0 && itemsInCounter.every((i: any) => (i.status || '').toUpperCase() === 'CANCELLED');
                   const isCounterUpdating = Boolean(updatingCounters[cName]);
 
                   return (
@@ -1281,6 +1284,7 @@ export function OrderDetailsView({
                         </div>
 
                         {/* Station Bulk Action */}
+                        {!isOrderCancelledOrClosed && !isAllCancelled && (
                         <div>
                           {isAllReady ? (
                             <span
@@ -1329,6 +1333,7 @@ export function OrderDetailsView({
                             </button>
                           )}
                         </div>
+                        )}
                       </div>
 
                       {/* Counter Items List */}
@@ -1717,6 +1722,80 @@ export function OrderDetailsView({
               </p>
             </div>
           )}
+
+          {/* SECTION: HISTORY (Closed by default) */}
+          <div style={{ padding: '14px 20px', borderBottom: '1px solid #F1F5F9' }}>
+            <button
+              type="button"
+              onClick={() => setShowHistory((prev) => !prev)}
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                background: 'transparent',
+                border: 'none',
+                padding: 0,
+                cursor: 'pointer',
+              }}
+            >
+              <span style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#94A3B8' }}>
+                History
+              </span>
+              <ChevronDown
+                size={14}
+                style={{
+                  color: '#94A3B8',
+                  transform: showHistory ? 'rotate(180deg)' : 'rotate(0deg)',
+                  transition: 'transform 0.15s ease',
+                }}
+              />
+            </button>
+
+            {showHistory && (
+              <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {(
+                  [
+                    { label: 'Order Placed', ts: (order as any).pending_at || order.created_at, color: '#64748B' },
+                    { label: 'Preparing', ts: (order as any).preparing_at, color: '#1D4ED8' },
+                    { label: 'Ready', ts: (order as any).ready_at, color: '#047857' },
+                    { label: 'Served', ts: (order as any).served_at, color: '#6D28D9' },
+                    { label: 'Closed', ts: (order as any).closed_at, color: '#0F172A' },
+                    { label: 'Cancelled', ts: (order as any).cancelled_at, color: '#B91C1C' },
+                  ] as Array<{ label: string; ts?: string; color: string }>
+                )
+                  .filter((entry) => Boolean(entry.ts))
+                  .map((entry) => (
+                    <div
+                      key={entry.label}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '12px',
+                        fontSize: '12px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span
+                          style={{
+                            width: '6px',
+                            height: '6px',
+                            borderRadius: '50%',
+                            backgroundColor: entry.color,
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span style={{ fontWeight: 600, color: '#334155' }}>{entry.label}</span>
+                      </div>
+                      <span style={{ color: '#64748B', fontSize: '11px', whiteSpace: 'nowrap' }}>
+                        {formatDateTime(entry.ts!, restaurant?.timezone || 'Asia/Kolkata')}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
 
           {/* ACTION: CANCEL ORDER (if active) */}
           {order.status !== 'CANCELLED' && (

@@ -8,7 +8,7 @@ import { ClipboardList, Wallet, UtensilsCrossed, Box, Settings, Receipt, Users, 
 
 import { useRestaurant } from '@/hooks/useRestaurant';
 import { ServiceToggle } from '@/components/ServiceToggle';
-import { AIAnalystV2Widget } from '@/components/ai/AIAnalystV2Widget';
+import { AIAnalystWidget } from '@/components/ai/AIAnalystWidget';
 import { AdminLayoutProvider, useAdminLayout } from '@/context/AdminLayoutContext';
 import { LogoutConfirmModal } from '@/components/ui/LogoutConfirmModal';
 import { PrintStationListener } from '@/components/PrintStationListener';
@@ -706,7 +706,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
         </div>
         {children}
         <PrintStationListener />
-        {!isMaximized && isSuperAdminOrOwner && pathname.includes('/admin/analytics') && !pathname.includes('/admin/ai-analyst') && <AIAnalystV2Widget />}
+        {!isMaximized && isSuperAdminOrOwner && pathname.includes('/admin/analytics') && !pathname.includes('/admin/ai-analyst') && <AIAnalystWidget />}
       </main>
     </div>
 
