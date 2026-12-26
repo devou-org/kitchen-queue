@@ -19,8 +19,7 @@ export function invalidateRestaurantContext(restaurantId: string): void {
 export async function getRestaurantContext(restaurantId: string) {
   const rest = await getOrSetCache(`ai:rest:${restaurantId}`, CONTEXT_TTL_MS, async () => {
     const res = await pool.query(
-      `SELECT id, name, slug, currency, timezone, rollover_time, address, phone, email, gst_number, logo_url, primary_color, tagline
-       FROM restaurants WHERE id = $1 LIMIT 1`,
+      `SELECT * FROM restaurants WHERE id = $1 LIMIT 1`,
       [restaurantId]
     );
     if (res.rows.length === 0) {

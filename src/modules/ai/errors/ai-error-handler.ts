@@ -96,7 +96,12 @@ export function classifyAIError(err: unknown): {
     };
   }
 
-  if (lower.includes('econnrefused') || lower.includes('relation') || lower.includes('syntax error at or near')) {
+  if (
+    lower.includes('econnrefused') ||
+    lower.includes('relation') ||
+    lower.includes('does not exist') ||
+    lower.includes('syntax error at or near')
+  ) {
     return {
       code: 'DB_ERROR',
       userMessage: 'A database error occurred while processing your request. Please try again shortly.',
