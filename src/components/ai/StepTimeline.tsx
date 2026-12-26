@@ -44,6 +44,7 @@ const STEP_LABELS: Record<string, { running: string; done: string; error: string
   createSupplier: { running: 'Creating supplier', done: 'Created supplier', error: 'Cancelled supplier creation' },
   deleteSupplier: { running: 'Deleting supplier', done: 'Deleted supplier', error: 'Cancelled supplier deletion' },
   recordWastage: { running: 'Recording wastage', done: 'Recorded wastage', error: 'Cancelled wastage record' },
+  createPurchaseOrder: { running: 'Recording inventory purchase', done: 'Recorded inventory purchase', error: 'Cancelled inventory purchase' },
   deletePurchaseOrder: { running: 'Deleting purchase order', done: 'Deleted purchase order', error: 'Cancelled PO deletion' },
   getTableOccupancy: { running: 'Checking table occupancy', done: 'Checked table occupancy', error: 'Failed table occupancy' },
   getTableTurnover: { running: 'Calculating table turnover', done: 'Calculated table turnover', error: 'Failed table turnover' },

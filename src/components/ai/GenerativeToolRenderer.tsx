@@ -57,6 +57,7 @@ const TOOL_LABELS: Record<string, string> = {
   createSupplier: 'Create supplier',
   deleteSupplier: 'Delete supplier',
   recordWastage: 'Record wastage',
+  createPurchaseOrder: 'Record inventory purchase',
   deletePurchaseOrder: 'Delete purchase order',
   getTableOccupancy: 'Checking live table occupancy',
   getTableTurnover: 'Calculating table turnover',

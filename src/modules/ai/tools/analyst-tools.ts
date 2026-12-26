@@ -40,6 +40,7 @@ import {
   updateSupplier,
   recordWastage,
   getPurchaseOrders,
+  receivePurchaseStock,
   deletePurchaseOrder,
 } from '@/lib/inventory';
 import { searchRestaurantKnowledge } from '../services/knowledge.service';
@@ -67,6 +68,7 @@ export const MUTATING_TOOL_NAMES = new Set([
   'createSupplier',
   'deleteSupplier',
   'recordWastage',
+  'createPurchaseOrder',
   'deletePurchaseOrder',
   'updateRestaurantSettings',
   'createExpense',
@@ -1328,6 +1330,87 @@ export function buildAuthorizedAnalystTools(params: {
             notes: entry.notes,
           });
         });
+      },
+    }),
+
+    createPurchaseOrder: tool({
+      description:
+        'Creates an inventory purchase order / receives stock with an optional supplier (links to supplier total purchases and updates outstanding balance if UNPAID). Requires user approval.',
+      inputSchema: z.object({
+        supplier_name: z.string().optional().describe('Human-readable supplier name'),
+        invoice_number: z.string().optional(),
+        received_date: z.string().optional().describe('YYYY-MM-DD date received'),
+        payment_status: z.enum(['PAID', 'PARTIAL', 'UNPAID']).optional().default('UNPAID'),
+        notes: z.string().optional(),
+        items: z
+          .array(
+            z.object({
+              ingredient_name: z.string().min(1),
+              quantity: z.number().positive(),
+              unit: z.string().optional(),
+              unit_price: z.number().nonnegative(),
+              tax_rate: z.number().nonnegative().optional().default(0),
+              batch_number: z.string().optional(),
+              expiry_date: z.string().optional(),
+            })
+          )
+          .min(1),
+      }),
+      execute: async (args) => {
+        let supplierId: string | undefined;
+        let matchedSupplierName: string | undefined;
+        if (args.supplier_name?.trim()) {
+          const suppliers = await getSuppliers(restaurantId);
+          const match = suppliers.find(
+            (s) => s.name.trim().toLowerCase() === args.supplier_name!.trim().toLowerCase()
+          );
+          if (!match) {
+            return {
+              status: 'FAILED',
+              error: `Could not find supplier "${args.supplier_name}". Create the supplier first or check the supplier name.`,
+            };
+          }
+          supplierId = match.id;
+          matchedSupplierName = match.name;
+        }
+
+        const resolvedItems = [];
+        for (const item of args.items) {
+          const inv = await findIngredient(restaurantId, item.ingredient_name);
+          if (!inv) {
+            return {
+              status: 'FAILED',
+              error: `Could not find active ingredient "${item.ingredient_name}".`,
+            };
+          }
+          resolvedItems.push({
+            item_id: inv.id,
+            quantity: item.quantity,
+            unit: item.unit || inv.unit || 'kg',
+            unit_price: item.unit_price,
+            tax_rate: item.tax_rate ?? 0,
+            batch_number: item.batch_number,
+            expiry_date: item.expiry_date,
+          });
+        }
+
+        const po = await receivePurchaseStock(restaurantId, {
+          supplier_id: supplierId,
+          invoice_number: args.invoice_number,
+          received_date: args.received_date,
+          payment_status: args.payment_status,
+          notes: args.notes,
+          items: resolvedItems,
+        });
+
+        return {
+          status: 'EXECUTED',
+          po_number: po.po_number,
+          supplier_name: matchedSupplierName || 'Direct Vendor',
+          total_amount: Number(po.total_amount),
+          payment_status: po.payment_status,
+          items_count: resolvedItems.length,
+        };
       },
     }),
 

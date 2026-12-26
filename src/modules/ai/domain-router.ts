@@ -61,6 +61,7 @@ export const DOMAIN_TOOLS: Record<AIDomain, readonly string[]> = {
     'createSupplier',
     'deleteSupplier',
     'recordWastage',
+    'createPurchaseOrder',
     'deletePurchaseOrder',
   ],
   tables: [

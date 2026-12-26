@@ -77,6 +77,7 @@ const TOOL_RBAC_REQUIREMENT: Record<string, string> = {
   createSupplier: 'inventory',
   deleteSupplier: 'inventory',
   recordWastage: 'inventory',
+  createPurchaseOrder: 'inventory',
   deletePurchaseOrder: 'inventory',
   // Tables
   getTableOccupancy: 'tables',
@@ -112,6 +113,7 @@ const TOOL_SUBSCRIPTION_MODULE: Record<string, string> = {
   createSupplier: 'INVENTORY',
   deleteSupplier: 'INVENTORY',
   recordWastage: 'INVENTORY',
+  createPurchaseOrder: 'INVENTORY',
   deletePurchaseOrder: 'INVENTORY',
   getFinanceSummary: 'FINANCE_MANAGEMENT',
   listFinanceTransactions: 'FINANCE_MANAGEMENT',
