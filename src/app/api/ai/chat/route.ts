@@ -168,6 +168,7 @@ async function _POST(request: NextRequest) {
           agent,
           uiMessages: messages,
           abortSignal: request.signal,
+          sendStart: false,
         });
         writer.merge(agentStream);
       },
