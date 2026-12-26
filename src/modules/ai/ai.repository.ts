@@ -496,21 +496,33 @@ export class AIRepository {
   /**
    * Gets AI credits stats for a specific restaurant for current month (or creates current month record if missing)
    */
-  static async getRestaurantAICredits(restaurantId: string) {
+  static async getRestaurantAICredits(
+    restaurantId: string,
+    options?: {
+      globalConfig?: GeminiConfig;
+      restaurant?: Record<string, unknown>;
+    }
+  ) {
     const now = new Date();
     const periodStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-    // Get config tokens per credit
-    const config = await this.getGlobalConfig();
+    // Reuse passed globalConfig (cached 60s) or fetch it
+    const config = options?.globalConfig ?? (await this.getGlobalConfig());
     const tokensPerCredit = config.tokens_per_credit || 2000;
 
-    // Get restaurant allocation
-    const restRes = await pool.query(
-      `SELECT monthly_ai_credits, custom_ai_credits FROM restaurants WHERE id = $1`,
-      [restaurantId]
-    );
-    const rRow = restRes.rows[0];
-    const allocatedCredits = rRow ? (rRow.custom_ai_credits ?? rRow.monthly_ai_credits ?? 10) : 10;
+    // Reuse restaurant allocation if already loaded on auth.restaurant, otherwise query
+    let allocatedCredits = 10;
+    const preRest = options?.restaurant;
+    if (preRest && ('custom_ai_credits' in preRest || 'monthly_ai_credits' in preRest)) {
+      allocatedCredits = Number(preRest.custom_ai_credits ?? preRest.monthly_ai_credits ?? 10);
+    } else {
+      const restRes = await pool.query(
+        `SELECT monthly_ai_credits, custom_ai_credits FROM restaurants WHERE id = $1`,
+        [restaurantId]
+      );
+      const rRow = restRes.rows[0];
+      allocatedCredits = rRow ? (rRow.custom_ai_credits ?? rRow.monthly_ai_credits ?? 10) : 10;
+    }
 
     // Fetch or calculate usage for current month
     const creditRes = await pool.query(

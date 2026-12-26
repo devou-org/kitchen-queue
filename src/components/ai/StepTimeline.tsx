@@ -106,6 +106,23 @@ export function StepTimeline({
 
   if (parts) {
     for (const part of parts) {
+      if (part.type === 'data-status' && 'data' in part && part.data && typeof part.data === 'object') {
+        const d = part.data as { label?: string; status?: TimelineStep['status']; rightText?: string };
+        const stepId = ('id' in part && typeof part.id === 'string' && part.id) || 'data-status';
+        const nextStep: TimelineStep = {
+          id: stepId,
+          label: d.label || 'Choosing tools',
+          status: d.status || 'running',
+          rightText: d.rightText || (d.status === 'done' ? 'Ready' : 'Working'),
+        };
+        const existingIdx = steps.findIndex((s) => s.id === stepId);
+        if (existingIdx >= 0) {
+          steps[existingIdx] = nextStep;
+        } else {
+          steps.push(nextStep);
+        }
+        continue;
+      }
       if (!isToolUIPart(part)) continue;
       const toolName = getToolName(part);
       const copy = STEP_LABELS[toolName] || {

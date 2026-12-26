@@ -138,6 +138,7 @@ export class AIAccessControlService {
   static async resolveRequestAuth(request: NextRequest): Promise<{
     errorResponse?: NextResponse;
     restaurantId?: string;
+    restaurant?: Record<string, unknown>;
     userId?: string;
     isAdmin?: boolean;
     permissions?: string[];
@@ -180,6 +181,7 @@ export class AIAccessControlService {
 
     return {
       restaurantId: restaurant.id,
+      restaurant: restaurant as Record<string, unknown>,
       userId: admin.userId,
       isAdmin: Boolean(admin.isAdmin),
       permissions: admin.permissions || (admin.isAdmin ? ['*'] : []),
@@ -190,36 +192,34 @@ export class AIAccessControlService {
     restaurantId: string;
     isAdmin: boolean;
     permissions?: string[];
+    restaurant?: Record<string, unknown>;
   }): Promise<RestaurantAccessProfile> {
-    const cached = await getOrSetCache(`ai:access:${params.restaurantId}`, 60_000, async () => {
-      const [restaurant, moduleRows] = await Promise.all([
-        getRestaurantById(params.restaurantId),
-        getRestaurantModules(params.restaurantId),
-      ]);
+    const [restaurant, enabledModules] = await Promise.all([
+      params.restaurant
+        ? Promise.resolve(params.restaurant)
+        : getOrSetCache(`ai:rest:${params.restaurantId}`, 60_000, () =>
+            getRestaurantById(params.restaurantId)
+          ),
+      getOrSetCache(`ai:modules:${params.restaurantId}`, 60_000, async () => {
+        const moduleRows = await getRestaurantModules(params.restaurantId);
+        const map: Record<string, boolean> = {};
+        for (const row of moduleRows || []) {
+          map[row.module_name] = Boolean(row.is_enabled);
+        }
+        return map;
+      }),
+    ]);
 
-      if (!restaurant) {
-        throw new Error('Restaurant not found.');
-      }
-
-      const enabledModules: Record<string, boolean> = {};
-      for (const row of moduleRows || []) {
-        enabledModules[row.module_name] = Boolean(row.is_enabled);
-      }
-
-      return {
-        selectedProduct: restaurant.selected_product || 'POS',
-        billingTier: restaurant.billing_tier || 'ESSENTIAL',
-        billingStatus: restaurant.billing_status || 'ACTIVE',
-        enabledModules,
-      };
-    });
+    if (!restaurant) {
+      throw new Error('Restaurant not found.');
+    }
 
     return {
       restaurantId: params.restaurantId,
-      selectedProduct: cached.selectedProduct,
-      billingTier: cached.billingTier,
-      billingStatus: cached.billingStatus,
-      enabledModules: cached.enabledModules,
+      selectedProduct: (restaurant.selected_product as string) || 'POS',
+      billingTier: (restaurant.billing_tier as string) || 'ESSENTIAL',
+      billingStatus: (restaurant.billing_status as string) || 'ACTIVE',
+      enabledModules,
       userPermissions: params.permissions || (params.isAdmin ? ['*'] : []),
       isAdmin: params.isAdmin,
     };

@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createAgentUIStreamResponse, isToolUIPart, type UIMessage } from 'ai';
+import {
+  createAgentUIStream,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  isToolUIPart,
+  type UIMessage,
+} from 'ai';
 import { AIAccessControlService } from '@/modules/ai/security/ai-access-control.service';
 import { AIRepository } from '@/modules/ai/ai.repository';
 import { getRestaurantContext } from '@/modules/ai/services/restaurant-context.service';
@@ -53,7 +59,10 @@ function sanitizeIncomingUIMessages(rawMessages: UIMessage[]): UIMessage[] {
 async function _POST(request: NextRequest) {
   const startTime = Date.now();
   try {
-    const auth = await AIAccessControlService.resolveRequestAuth(request);
+    const [auth, globalConfig] = await Promise.all([
+      AIAccessControlService.resolveRequestAuth(request),
+      AIRepository.getGlobalConfig(),
+    ]);
     if (auth.errorResponse || !auth.restaurantId) {
       return (
         auth.errorResponse ||
@@ -61,7 +70,10 @@ async function _POST(request: NextRequest) {
       );
     }
 
-    const creditData = await AIRepository.getRestaurantAICredits(auth.restaurantId);
+    const creditData = await AIRepository.getRestaurantAICredits(auth.restaurantId, {
+      globalConfig,
+      restaurant: auth.restaurant,
+    });
     if (
       creditData.remaining_credits <= 0 ||
       creditData.used_credits >= creditData.allocated_credits
@@ -87,57 +99,86 @@ async function _POST(request: NextRequest) {
       );
     }
 
-    const [profile, context, globalConfig, routeResult] = await Promise.all([
-      AIAccessControlService.getAccessProfile({
-        restaurantId: auth.restaurantId,
-        isAdmin: Boolean(auth.isAdmin),
-        permissions: auth.permissions,
-      }),
-      getRestaurantContext(auth.restaurantId),
-      AIRepository.getGlobalConfig(),
-      routeQueryDomains(messages),
-    ]);
+    const restaurantId = auth.restaurantId;
 
-    const { agent, modelId } = createAnalystAgent({
-      restaurantId: auth.restaurantId,
-      userId: auth.userId,
-      restaurantName: context.rest.name || 'Restaurant',
-      businessDate: context.currentBusinessDate,
-      currency: context.rest.currency || 'INR',
-      timezone: context.rest.timezone || 'Asia/Kolkata',
-      profile,
-      overrideModel: globalConfig.model,
-      activeDomains: routeResult.domains,
-      hasImage: routeResult.hasImage,
-      onFinishUsage: async ({ inputTokens, cachedInputTokens, outputTokens, totalTokens }) => {
-        try {
-          await AIRepository.logRequestUsage({
-            restaurantId: auth.restaurantId,
-            requestType: ANALYST_REQUEST_TYPE,
-            model: modelId,
-            inputTokens: inputTokens + routeResult.usage.inputTokens,
-            cachedInputTokens: cachedInputTokens + routeResult.usage.cachedInputTokens,
-            outputTokens: outputTokens + routeResult.usage.outputTokens,
-            totalTokens: totalTokens + routeResult.usage.totalTokens,
-            status: 'SUCCESS',
-            responseTimeMs: Date.now() - startTime,
-          });
-        } catch (logErr) {
-          console.error('Failed to log AI usage:', logErr);
-        }
+    const stream = createUIMessageStream({
+      execute: async ({ writer }) => {
+        writer.write({
+          type: 'data-status',
+          id: 'route-status',
+          data: {
+            label: 'Choosing tools',
+            status: 'running',
+            rightText: 'Routing',
+          },
+        });
+
+        const [profile, context, routeResult] = await Promise.all([
+          AIAccessControlService.getAccessProfile({
+            restaurantId,
+            isAdmin: Boolean(auth.isAdmin),
+            permissions: auth.permissions,
+            restaurant: auth.restaurant,
+          }),
+          getRestaurantContext(restaurantId, auth.restaurant),
+          routeQueryDomains(messages),
+        ]);
+
+        writer.write({
+          type: 'data-status',
+          id: 'route-status',
+          data: {
+            label: 'Choosing tools',
+            status: 'done',
+            rightText: 'Ready',
+          },
+        });
+
+        const { agent, modelId } = createAnalystAgent({
+          restaurantId,
+          userId: auth.userId,
+          restaurantName: context.rest.name || 'Restaurant',
+          businessDate: context.currentBusinessDate,
+          currency: context.rest.currency || 'INR',
+          timezone: context.rest.timezone || 'Asia/Kolkata',
+          profile,
+          overrideModel: globalConfig.model,
+          activeDomains: routeResult.domains,
+          hasImage: routeResult.hasImage,
+          onFinishUsage: async ({ inputTokens, cachedInputTokens, outputTokens, totalTokens }) => {
+            try {
+              await AIRepository.logRequestUsage({
+                restaurantId,
+                requestType: ANALYST_REQUEST_TYPE,
+                model: modelId,
+                inputTokens: inputTokens + routeResult.usage.inputTokens,
+                cachedInputTokens: cachedInputTokens + routeResult.usage.cachedInputTokens,
+                outputTokens: outputTokens + routeResult.usage.outputTokens,
+                totalTokens: totalTokens + routeResult.usage.totalTokens,
+                status: 'SUCCESS',
+                responseTimeMs: Date.now() - startTime,
+              });
+            } catch (logErr) {
+              console.error('Failed to log AI usage:', logErr);
+            }
+          },
+        });
+
+        const agentStream = await createAgentUIStream({
+          agent,
+          uiMessages: messages,
+          abortSignal: request.signal,
+        });
+        writer.merge(agentStream);
       },
-    });
-
-    return await createAgentUIStreamResponse({
-      agent,
-      uiMessages: messages,
-      abortSignal: request.signal,
       onError: (err) => {
         const classified = classifyAIError(err);
         console.error('API /api/ai/chat stream error:', err);
         return classified.userMessage;
       },
     });
+
+    return createUIMessageStreamResponse({ stream });
   } catch (err: unknown) {
     const classified = classifyAIError(err);
     console.error('API /api/ai/chat POST error:', err);
