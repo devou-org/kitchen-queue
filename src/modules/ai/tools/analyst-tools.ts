@@ -1609,14 +1609,43 @@ export function buildAuthorizedAnalystTools(params: {
     }),
   };
 
+  const compactForModel = (raw: unknown): unknown => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+    const obj = raw as Record<string, unknown>;
+    const compacted: Record<string, unknown> = {};
+    let didTruncate = false;
+    for (const [k, v] of Object.entries(obj)) {
+      if (Array.isArray(v) && v.length > 8) {
+        compacted[k] = v.slice(0, 8);
+        compacted[`${k}_total_count`] = v.length;
+        didTruncate = true;
+      } else {
+        compacted[k] = v;
+      }
+    }
+    if (didTruncate) {
+      compacted.ui_note = 'Truncated arrays to 8 items for brevity; full data is rendered in the UI.';
+    }
+    return compacted;
+  };
+
   const tools: ToolSet = {};
   const toolApproval: Record<string, 'user-approval'> = {};
 
   for (const [name, definition] of Object.entries(allTools)) {
     if (AIAccessControlService.isToolAuthorized(name, profile)) {
-      tools[name] = definition;
-      if (MUTATING_TOOL_NAMES.has(name)) {
+      const isMutating = MUTATING_TOOL_NAMES.has(name);
+      if (isMutating) {
+        tools[name] = definition;
         toolApproval[name] = 'user-approval';
+      } else {
+        tools[name] = {
+          ...definition,
+          toModelOutput: ({ output }: { output: unknown }) => ({
+            type: 'json' as const,
+            value: compactForModel(output) as never,
+          }),
+        };
       }
     }
   }

@@ -281,7 +281,7 @@ export function GenerativeToolRenderer({
               <AlertTriangle size={16} color="#D97706" style={{ flexShrink: 0 }} />
             )}
             <span style={{ fontSize: '13px', fontWeight: 800, color: isDelete ? '#991B1B' : '#0F172A' }}>
-              {isBulk ? `Bulk Approval Required: ${label}` : `Approval Required: ${label}`}
+              {`Approval Required: ${label}`}
             </span>
           </div>
 
@@ -297,7 +297,7 @@ export function GenerativeToolRenderer({
                 whiteSpace: 'nowrap',
               }}
             >
-              BULK • {bulkList.length} ENTRIES
+              ALL • {bulkList.length} ENTRIES
             </span>
           )}
         </div>
@@ -354,6 +354,15 @@ export function GenerativeToolRenderer({
                 obj.category;
               const primaryLabel =
                 rawPrimary && !isUuidLike(rawPrimary) ? String(rawPrimary) : `Entry ${idx + 1}`;
+              const usedCategoryAsPrimary =
+                !obj.target_name &&
+                !obj.product_name &&
+                !obj.ingredient_name &&
+                !obj.po_number &&
+                !obj.name &&
+                !obj.product_name_or_id &&
+                !obj.ingredient_name_or_id &&
+                Boolean(obj.category);
               const details = Object.entries(obj)
                 .filter(
                   ([k, v]) =>
@@ -366,6 +375,7 @@ export function GenerativeToolRenderer({
                       'name',
                       'product_name_or_id',
                       'ingredient_name_or_id',
+                      ...(usedCategoryAsPrimary ? ['category'] : []),
                     ].includes(k) &&
                     v !== undefined &&
                     v !== '' &&
@@ -389,24 +399,34 @@ export function GenerativeToolRenderer({
                   key={idx}
                   style={{
                     display: 'flex',
-                    alignItems: 'baseline',
-                    justifyContent: 'space-between',
-                    gap: '8px',
+                    flexDirection: 'column',
+                    gap: '3px',
                     fontSize: '12px',
-                    padding: '5px 8px',
+                    padding: '6px 8px',
                     borderRadius: '7px',
                     background: '#FFFFFF',
                     border: '1px solid #F1F5F9',
+                    minWidth: 0,
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', minWidth: 0 }}>
-                    <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#94A3B8' }}>
+                    <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#94A3B8', flexShrink: 0 }}>
                       {idx + 1}.
                     </span>
-                    <span style={{ fontWeight: 700, color: '#0F172A' }}>{primaryLabel}</span>
+                    <span style={{ fontWeight: 700, color: '#0F172A', wordBreak: 'break-word' }}>
+                      {primaryLabel}
+                    </span>
                   </div>
                   {details && (
-                    <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 600, textAlign: 'right' }}>
+                    <span
+                      style={{
+                        fontSize: '11px',
+                        color: '#64748B',
+                        fontWeight: 600,
+                        paddingLeft: '16px',
+                        wordBreak: 'break-word',
+                      }}
+                    >
                       {details}
                     </span>
                   )}
@@ -531,7 +551,7 @@ export function GenerativeToolRenderer({
               cursor: 'pointer',
             }}
           >
-            {isBulk && bulkList ? `Approve Bulk (${bulkList.length} entries)` : 'Approve & Execute'}
+            {isBulk && bulkList ? `Approve All (${bulkList.length} entries)` : 'Approve & Execute'}
           </button>
           <button
             type="button"
@@ -634,33 +654,97 @@ export function GenerativeToolRenderer({
     const count = Number(out.count ?? 1);
     const totalRequested = Number(out.totalRequested ?? count);
     const failedList = Array.isArray(out.failed) ? out.failed : [];
+    const isFailed = out.status === 'FAILED';
+    const accent = isFailed ? '#DC2626' : primaryColor;
 
     return (
       <div
         style={{
-          display: 'inline-flex',
-          flexDirection: 'column',
-          gap: '4px',
           marginTop: '8px',
-          padding: '8px 12px',
-          borderRadius: '10px',
-          background: out.status === 'FAILED' ? '#FEF2F2' : '#ECFDF5',
-          border: out.status === 'FAILED' ? '1px solid #FECACA' : '1px solid #A7F3D0',
-          fontSize: '12px',
-          fontWeight: 700,
-          color: out.status === 'FAILED' ? '#991B1B' : '#065F46',
+          padding: '10px 12px',
+          borderRadius: '12px',
+          background: '#FFFFFF',
+          border: `1px solid ${isFailed ? '#FECACA' : '#E2E8F0'}`,
+          boxShadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '6px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <CheckCircle2 size={14} color={out.status === 'FAILED' ? '#DC2626' : '#059669'} />
-          <span>
-            {isBulk
-              ? `Bulk ${label}: ${count} of ${totalRequested} entries completed`
-              : `Completed: ${label}`}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            <span
+              style={{
+                width: '24px',
+                height: '24px',
+                borderRadius: '8px',
+                background: isFailed ? '#FEE2E2' : `${primaryColor}15`,
+                color: accent,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              {isFailed ? <XCircle size={14} color="#DC2626" /> : <CheckCircle2 size={14} color={accent} />}
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <div
+                style={{
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  color: '#0F172A',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {label}
+              </div>
+              <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 500 }}>
+                {isFailed
+                  ? 'Action could not be completed'
+                  : isBulk
+                  ? `Updated all ${count} entries successfully`
+                  : 'Action completed successfully'}
+              </div>
+            </div>
+          </div>
+
+          <span
+            style={{
+              fontSize: '10.5px',
+              fontWeight: 700,
+              padding: '3px 8px',
+              borderRadius: '999px',
+              background: isFailed ? '#FEF2F2' : `${primaryColor}14`,
+              color: accent,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            {isBulk ? `${count}/${totalRequested} Done` : isFailed ? 'Failed' : 'Done'}
           </span>
         </div>
+
         {failedList.length > 0 && (
-          <div style={{ fontSize: '11px', fontWeight: 600, color: '#B91C1C' }}>
+          <div
+            style={{
+              fontSize: '11px',
+              fontWeight: 600,
+              color: '#B91C1C',
+              background: '#FEF2F2',
+              borderRadius: '8px',
+              padding: '6px 8px',
+            }}
+          >
             {failedList.length} failed:{' '}
             {failedList
               .slice(0, 3)

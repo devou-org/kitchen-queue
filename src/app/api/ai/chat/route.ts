@@ -4,6 +4,7 @@ import { AIAccessControlService } from '@/modules/ai/security/ai-access-control.
 import { AIRepository } from '@/modules/ai/ai.repository';
 import { getRestaurantContext } from '@/modules/ai/services/restaurant-context.service';
 import { createAnalystAgent } from '@/modules/ai/agent';
+import { routeQueryDomains } from '@/modules/ai/domain-router';
 import { classifyAIError } from '@/modules/ai/errors/ai-error-handler';
 import { withObservability } from '@/lib/observability';
 
@@ -86,7 +87,7 @@ async function _POST(request: NextRequest) {
       );
     }
 
-    const [profile, context, globalConfig] = await Promise.all([
+    const [profile, context, globalConfig, routeResult] = await Promise.all([
       AIAccessControlService.getAccessProfile({
         restaurantId: auth.restaurantId,
         isAdmin: Boolean(auth.isAdmin),
@@ -94,6 +95,7 @@ async function _POST(request: NextRequest) {
       }),
       getRestaurantContext(auth.restaurantId),
       AIRepository.getGlobalConfig(),
+      routeQueryDomains(messages),
     ]);
 
     const { agent, modelId } = createAnalystAgent({
@@ -105,16 +107,18 @@ async function _POST(request: NextRequest) {
       timezone: context.rest.timezone || 'Asia/Kolkata',
       profile,
       overrideModel: globalConfig.model,
+      activeDomains: routeResult.domains,
+      hasImage: routeResult.hasImage,
       onFinishUsage: async ({ inputTokens, cachedInputTokens, outputTokens, totalTokens }) => {
         try {
           await AIRepository.logRequestUsage({
             restaurantId: auth.restaurantId,
             requestType: ANALYST_REQUEST_TYPE,
             model: modelId,
-            inputTokens,
-            cachedInputTokens,
-            outputTokens,
-            totalTokens,
+            inputTokens: inputTokens + routeResult.usage.inputTokens,
+            cachedInputTokens: cachedInputTokens + routeResult.usage.cachedInputTokens,
+            outputTokens: outputTokens + routeResult.usage.outputTokens,
+            totalTokens: totalTokens + routeResult.usage.totalTokens,
             status: 'SUCCESS',
             responseTimeMs: Date.now() - startTime,
           });

@@ -8,7 +8,7 @@ export interface AIModelConfig {
   modelId: string;
 }
 
-const DEFAULT_GOOGLE_MODEL = 'gemini-2.5-flash';
+const DEFAULT_GOOGLE_MODEL = 'gemini-3.5-flash-lite';
 
 export function resolveAIModelConfig(overrideModel?: string): AIModelConfig {
   const provider = (process.env.AI_PROVIDER as SupportedAIProvider) || 'google';

@@ -144,7 +144,7 @@ export function StepTimeline({
           id: part.toolCallId,
           label: `${copy.running}${bulkSuffix}`,
           status: 'approval',
-          rightText: bulkLen > 1 ? 'Bulk Approval' : 'Approval',
+          rightText: bulkLen > 1 ? 'Approve All' : 'Approval',
         });
       } else if (state === 'approval-responded') {
         const approved = (part as { approval?: { approved?: boolean } }).approval?.approved !== false;
