@@ -1,5 +1,6 @@
 import { pool } from '@/lib/db';
 import { logger } from '@/lib/logger';
+import { getOrSetCache, invalidateCache } from './cache/ttl-cache';
 
 export interface GeminiConfig {
   id: string;
@@ -41,37 +42,38 @@ export class AIRepository {
    * Fetches the active global Gemini configuration.
    */
   static async getGlobalConfig(): Promise<GeminiConfig> {
-    const res = await pool.query(`
-      SELECT id, model, rpm_limit, tpm_limit, rpd_limit, max_output_tokens, tokens_per_credit, is_enabled
-      FROM gemini_config
-      LIMIT 1
-    `);
+    return getOrSetCache('ai:global_config', 60_000, async () => {
+      const res = await pool.query(`
+        SELECT id, model, rpm_limit, tpm_limit, rpd_limit, max_output_tokens, tokens_per_credit, is_enabled
+        FROM gemini_config
+        LIMIT 1
+      `);
 
-    if (res.rows.length === 0) {
-      // Fallback default if missing
+      if (res.rows.length === 0) {
+        return {
+          id: '',
+          model: 'gemini-3.5-flash-lite',
+          rpm_limit: 15,
+          tpm_limit: 200000,
+          rpd_limit: 1500,
+          max_output_tokens: 2000,
+          tokens_per_credit: 2000,
+          is_enabled: true
+        };
+      }
+
+      const row = res.rows[0];
       return {
-        id: '',
-        model: 'gemini-3.5-flash-lite',
-        rpm_limit: 15,
-        tpm_limit: 200000,
-        rpd_limit: 1500,
-        max_output_tokens: 2000,
-        tokens_per_credit: 2000,
-        is_enabled: true
+        id: row.id,
+        model: row.model,
+        rpm_limit: parseInt(row.rpm_limit, 10),
+        tpm_limit: parseInt(row.tpm_limit, 10),
+        rpd_limit: parseInt(row.rpd_limit, 10),
+        max_output_tokens: parseInt(row.max_output_tokens, 10),
+        tokens_per_credit: parseInt(row.tokens_per_credit || '2000', 10),
+        is_enabled: row.is_enabled
       };
-    }
-
-    const row = res.rows[0];
-    return {
-      id: row.id,
-      model: row.model,
-      rpm_limit: parseInt(row.rpm_limit, 10),
-      tpm_limit: parseInt(row.tpm_limit, 10),
-      rpd_limit: parseInt(row.rpd_limit, 10),
-      max_output_tokens: parseInt(row.max_output_tokens, 10),
-      tokens_per_credit: parseInt(row.tokens_per_credit || '2000', 10),
-      is_enabled: row.is_enabled
-    };
+    });
   }
 
   /**
@@ -595,6 +597,7 @@ export class AIRepository {
       );
     }
 
+    invalidateCache('ai:global_config');
     return this.getGlobalConfig();
   }
 }

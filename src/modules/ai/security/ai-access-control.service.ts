@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getRestaurantById, getRestaurantBySlug, getRestaurantModules } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { hasModulePermission } from '@/lib/admin-modules';
+import { getOrSetCache } from '../cache/ttl-cache';
 export type AIModuleName =
   | 'sales'
   | 'products'
@@ -190,26 +191,35 @@ export class AIAccessControlService {
     isAdmin: boolean;
     permissions?: string[];
   }): Promise<RestaurantAccessProfile> {
-    const [restaurant, moduleRows] = await Promise.all([
-      getRestaurantById(params.restaurantId),
-      getRestaurantModules(params.restaurantId),
-    ]);
+    const cached = await getOrSetCache(`ai:access:${params.restaurantId}`, 60_000, async () => {
+      const [restaurant, moduleRows] = await Promise.all([
+        getRestaurantById(params.restaurantId),
+        getRestaurantModules(params.restaurantId),
+      ]);
 
-    if (!restaurant) {
-      throw new AIAgentError('NOT_FOUND', 'Restaurant not found.', undefined, 404);
-    }
+      if (!restaurant) {
+        throw new Error('Restaurant not found.');
+      }
 
-    const enabledModules: Record<string, boolean> = {};
-    for (const row of moduleRows || []) {
-      enabledModules[row.module_name] = Boolean(row.is_enabled);
-    }
+      const enabledModules: Record<string, boolean> = {};
+      for (const row of moduleRows || []) {
+        enabledModules[row.module_name] = Boolean(row.is_enabled);
+      }
+
+      return {
+        selectedProduct: restaurant.selected_product || 'POS',
+        billingTier: restaurant.billing_tier || 'ESSENTIAL',
+        billingStatus: restaurant.billing_status || 'ACTIVE',
+        enabledModules,
+      };
+    });
 
     return {
       restaurantId: params.restaurantId,
-      selectedProduct: restaurant.selected_product || 'POS',
-      billingTier: restaurant.billing_tier || 'ESSENTIAL',
-      billingStatus: restaurant.billing_status || 'ACTIVE',
-      enabledModules,
+      selectedProduct: cached.selectedProduct,
+      billingTier: cached.billingTier,
+      billingStatus: cached.billingStatus,
+      enabledModules: cached.enabledModules,
       userPermissions: params.permissions || (params.isAdmin ? ['*'] : []),
       isAdmin: params.isAdmin,
     };
