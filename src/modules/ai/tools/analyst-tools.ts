@@ -1,0 +1,1655 @@
+import { tool, type ToolSet } from 'ai';
+import { z } from 'zod';
+import {
+  getSalesSummary,
+  getSalesTrend,
+  getHourlySales,
+  getTopProducts,
+  getBottomProducts,
+  getCategoryPerformance,
+  getAverageOrderValue,
+  getCancellationRate,
+  comparePeriods,
+} from '@/modules/analytics/analytics.service';
+import {
+  getInventorySummary,
+  listLowStockIngredients,
+  findIngredient,
+  updateIngredientStock,
+} from '@/modules/inventory/inventory.service';
+import { ProductsService } from '@/modules/products/products.service';
+import { OrdersService } from '@/modules/orders/orders.service';
+import { FinanceService } from '@/modules/finance/finance.service';
+import { TablesService } from '@/modules/tables/tables.service';
+import {
+  createCategory,
+  deleteCategory,
+  getCategories,
+  updateCategorySequence,
+  updateProductSequence,
+  pool,
+} from '@/lib/db';
+import {
+  getInventoryItems,
+  createInventoryItem,
+  updateInventoryItem,
+  getRecipes,
+  upsertRecipe,
+  getSuppliers,
+  createSupplier,
+  updateSupplier,
+  recordWastage,
+  getPurchaseOrders,
+  deletePurchaseOrder,
+} from '@/lib/inventory';
+import { searchRestaurantKnowledge } from '../services/knowledge.service';
+import { getHolidays, getWeatherTool } from '../services/external.service';
+import { OperationsAnalyticsService } from '../services/operations-analytics.service';
+import { getRestaurantContext } from '../services/restaurant-context.service';
+import {
+  AIAccessControlService,
+  type RestaurantAccessProfile,
+} from '../security/ai-access-control.service';
+
+export const MUTATING_TOOL_NAMES = new Set([
+  'createProduct',
+  'updateProduct',
+  'deleteProduct',
+  'createCategory',
+  'deleteCategory',
+  'reorderCategories',
+  'reorderMenuItems',
+  'updateIngredientStock',
+  'createIngredient',
+  'deleteIngredient',
+  'createRecipe',
+  'deleteRecipe',
+  'createSupplier',
+  'deleteSupplier',
+  'recordWastage',
+  'deletePurchaseOrder',
+  'updateRestaurantSettings',
+  'createExpense',
+  'deleteExpense',
+]);
+
+const dateRangeSchema = z.object({
+  date_from: z
+    .string()
+    .optional()
+    .describe('Start date in YYYY-MM-DD format. Defaults to 30 days ago if omitted.'),
+  date_to: z
+    .string()
+    .optional()
+    .describe('End date in YYYY-MM-DD format. Defaults to today if omitted.'),
+});
+
+function shiftYmd(ymd: string, deltaDays: number): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().split('T')[0];
+}
+
+async function resolveDateRange(
+  restaurantId: string,
+  args: { date_from?: string; date_to?: string }
+): Promise<{ date_from: string; date_to: string }> {
+  if (args.date_from && args.date_to) {
+    return { date_from: args.date_from, date_to: args.date_to };
+  }
+  const { currentBusinessDate } = await getRestaurantContext(restaurantId);
+  const date_to = args.date_to || currentBusinessDate;
+  const date_from = args.date_from || shiftYmd(date_to, -29);
+  return { date_from, date_to };
+}
+
+function withEmptyPeriodMessage<T extends Record<string, unknown>>(
+  result: T,
+  dateFrom: string,
+  dateTo: string,
+  isEmpty: boolean,
+  noun = 'sales'
+): T & { message?: string } {
+  if (!isEmpty) return result;
+  return {
+    ...result,
+    message: `No ${noun} between ${dateFrom} and ${dateTo}. Do not retry unless the user asks for another period.`,
+  };
+}
+
+const productCreateItemSchema = z.object({
+  name: z.string().min(1),
+  price: z.number().nonnegative(),
+  category: z.string().optional().default('General'),
+  counter: z.string().optional(),
+  description: z.string().optional(),
+  stock_quantity: z.number().nonnegative().optional().default(0),
+  buffer_quantity: z.number().nonnegative().optional().default(5),
+  status: z.enum(['AVAILABLE', 'LOW_STOCK', 'OUT_OF_STOCK']).optional(),
+  is_active: z.boolean().optional().default(true),
+});
+
+const productUpdateItemSchema = z.object({
+  target_name: z.string().optional().describe('Current human-readable product name'),
+  id: z.string().optional().describe('Optional ID only for disambiguating duplicate names'),
+  product_name_or_id: z.string().optional(),
+  name: z.string().optional().describe('New product name if renaming'),
+  description: z.string().optional(),
+  price: z.number().nonnegative().optional(),
+  category: z.string().optional(),
+  counter: z.string().optional(),
+  stock_quantity: z.number().nonnegative().optional(),
+  stock_delta: z.number().optional(),
+  buffer_quantity: z.number().nonnegative().optional(),
+  status: z.enum(['AVAILABLE', 'LOW_STOCK', 'OUT_OF_STOCK']).optional(),
+  is_active: z.boolean().optional(),
+});
+
+const productDeleteItemSchema = z.object({
+  name: z.string().min(1).describe('Human-readable product name'),
+  category: z.string().optional(),
+  price: z.number().optional(),
+  id: z.string().optional().describe('Include only if multiple duplicates share this exact name'),
+});
+
+const categoryDeleteItemSchema = z.object({
+  name: z.string().min(1).describe('Human-readable category name'),
+  id: z.string().optional(),
+});
+
+const expenseDeleteItemSchema = z.object({
+  category: z.string().min(1),
+  amount: z.number(),
+  transaction_date: z.string().optional(),
+  description: z.string().optional(),
+  id: z.string().min(1),
+});
+
+const expenseCreateItemSchema = z.object({
+  category: z.string().optional().default('Operating Overhead'),
+  amount: z.number().positive(),
+  tax_amount: z.number().nonnegative().optional().default(0),
+  payment_method: z.string().optional().default('UPI'),
+  transaction_date: z.string().optional(),
+  description: z.string().optional(),
+  reference_number: z.string().optional(),
+});
+
+async function runBulkMutation<T, R>(
+  entries: T[],
+  action: string,
+  worker: (entry: T) => Promise<R>
+) {
+  const succeeded: R[] = [];
+  const failed: Array<{ entry: T; error: string }> = [];
+
+  for (const entry of entries) {
+    try {
+      const res = await worker(entry);
+      succeeded.push(res);
+    } catch (err) {
+      failed.push({
+        entry,
+        error: err instanceof Error ? err.message : 'Operation failed',
+      });
+    }
+  }
+
+  return {
+    status: succeeded.length > 0 ? 'EXECUTED' : 'FAILED',
+    action,
+    bulk: entries.length > 1,
+    count: succeeded.length,
+    totalRequested: entries.length,
+    results: succeeded,
+    ...(failed.length > 0 ? { failed } : {}),
+  };
+}
+
+/**
+ * Builds the authorized, Zod-typed Vercel AI SDK toolset and approval map
+ * for a specific restaurant + user session.
+ */
+export function buildAuthorizedAnalystTools(params: {
+  restaurantId: string;
+  userId?: string;
+  profile: RestaurantAccessProfile;
+}): {
+  tools: ToolSet;
+  toolApproval: Record<string, 'user-approval'>;
+} {
+  const { restaurantId, userId = 'admin', profile } = params;
+
+  const allTools: ToolSet = {
+    // ── Sales & Analytics ───────────────────────────────────────────────────
+    getSalesSummary: tool({
+      description:
+        'Returns gross & paid revenue, order counts, subtotal, GST, AOV, cancellation rate, and payment method breakdown. Defaults to the last 30 days if date_from/date_to are omitted.',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getSalesSummary(restaurantId, range);
+        const isEmpty = Number((res as { total_orders?: number })?.total_orders ?? 0) === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty);
+      },
+    }),
+
+    getSalesTrend: tool({
+      description:
+        'Returns daily, weekly, or monthly sales trend, order counts, and revenue breakdown. Defaults to the last 30 days if date_from/date_to are omitted.',
+      inputSchema: z.object({
+        period: z.enum(['daily', 'weekly', 'monthly']).optional().default('daily'),
+        date_from: z.string().optional().describe('YYYY-MM-DD start date (defaults to 30 days ago)'),
+        date_to: z.string().optional().describe('YYYY-MM-DD end date (defaults to today)'),
+      }),
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getSalesTrend(restaurantId, { ...args, ...range });
+        const points = (res as { trend?: unknown[]; data?: unknown[] })?.trend ?? (res as { data?: unknown[] })?.data;
+        const isEmpty = Array.isArray(points) && points.length === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty);
+      },
+    }),
+
+    getHourlySales: tool({
+      description:
+        'Returns hourly sales and order counts (0-23) for peak rush hour analysis. Defaults to the last 30 days if date_from/date_to are omitted.',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getHourlySales(restaurantId, range);
+        const hours = (res as { hourly?: unknown[] })?.hourly;
+        const isEmpty = Array.isArray(hours) && hours.length === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty);
+      },
+    }),
+
+    getTopProducts: tool({
+      description:
+        'Returns highest performing products by quantity sold and revenue. Defaults to the last 30 days if date_from/date_to are omitted.',
+      inputSchema: z.object({
+        date_from: z.string().optional().describe('Start date YYYY-MM-DD (defaults to 30 days ago)'),
+        date_to: z.string().optional().describe('End date YYYY-MM-DD (defaults to today)'),
+        limit: z.number().int().min(1).max(50).optional().default(10),
+      }),
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getTopProducts(restaurantId, { ...args, ...range });
+        const items = (res as { items?: unknown[]; products?: unknown[] })?.items ?? (res as { products?: unknown[] })?.products;
+        const isEmpty = Array.isArray(items) && items.length === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty);
+      },
+    }),
+
+    getBottomProducts: tool({
+      description:
+        'Returns lowest performing menu items or zero-sales items. Defaults to the last 30 days if date_from/date_to are omitted.',
+      inputSchema: z.object({
+        date_from: z.string().optional().describe('Start date YYYY-MM-DD (defaults to 30 days ago)'),
+        date_to: z.string().optional().describe('End date YYYY-MM-DD (defaults to today)'),
+        limit: z.number().int().min(1).max(50).optional().default(10),
+      }),
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getBottomProducts(restaurantId, { ...args, ...range });
+        const items = (res as { items?: unknown[]; products?: unknown[] })?.items ?? (res as { products?: unknown[] })?.products;
+        const isEmpty = Array.isArray(items) && items.length === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty);
+      },
+    }),
+
+    getCategoryPerformance: tool({
+      description:
+        'Returns sales breakdown by menu section/category. Defaults to the last 30 days if date_from/date_to are omitted.',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getCategoryPerformance(restaurantId, range);
+        const cats = (res as { categories?: unknown[] })?.categories;
+        const isEmpty = Array.isArray(cats) && cats.length === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty);
+      },
+    }),
+
+    getAverageOrderValue: tool({
+      description:
+        'Returns Average Order Value (AOV) and revenue over a date range. Defaults to the last 30 days if date_from/date_to are omitted.',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getAverageOrderValue(restaurantId, range);
+        const isEmpty = Number((res as { total_orders?: number })?.total_orders ?? 0) === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty);
+      },
+    }),
+
+    getCancellationRate: tool({
+      description:
+        'Returns cancellation stats, cancelled order count, percentage, and revenue lost. Defaults to the last 30 days if date_from/date_to are omitted.',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getCancellationRate(restaurantId, range);
+        const isEmpty = Number((res as { total_orders?: number })?.total_orders ?? 0) === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty, 'orders');
+      },
+    }),
+
+    comparePeriods: tool({
+      description: 'Compares revenue, order volume, and AOV between two date ranges with variance percentage.',
+      inputSchema: z.object({
+        period1_from: z.string().describe('Period 1 YYYY-MM-DD start'),
+        period1_to: z.string().describe('Period 1 YYYY-MM-DD end'),
+        period2_from: z.string().describe('Period 2 YYYY-MM-DD start'),
+        period2_to: z.string().describe('Period 2 YYYY-MM-DD end'),
+      }),
+      execute: async (args) => comparePeriods(restaurantId, args),
+    }),
+
+    // ── Products & Categories ───────────────────────────────────────────────
+    listProducts: tool({
+      description: 'Lists menu products with optional category, status, or search filter.',
+      inputSchema: z.object({
+        category: z.string().optional(),
+        status: z.enum(['AVAILABLE', 'LOW_STOCK', 'OUT_OF_STOCK']).optional(),
+        search: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const products = await ProductsService.listProducts(restaurantId, args);
+        return { total: products.length, products };
+      },
+    }),
+
+    createProduct: tool({
+      description:
+        'Creates one or multiple menu products (use `items` array for >1 entries). Requires user approval before execution.',
+      inputSchema: z.object({
+        items: z.array(productCreateItemSchema).optional().describe('Bulk create multiple products in one approval'),
+        name: z.string().optional(),
+        price: z.number().nonnegative().optional(),
+        category: z.string().optional().default('General'),
+        counter: z.string().optional(),
+        description: z.string().optional(),
+        stock_quantity: z.number().nonnegative().optional().default(0),
+        buffer_quantity: z.number().nonnegative().optional().default(5),
+        status: z.enum(['AVAILABLE', 'LOW_STOCK', 'OUT_OF_STOCK']).optional(),
+        is_active: z.boolean().optional().default(true),
+      }),
+      execute: async (args) => {
+        const entries =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.name && args.price !== undefined
+            ? [
+                {
+                  name: args.name,
+                  price: args.price,
+                  category: args.category,
+                  counter: args.counter,
+                  description: args.description,
+                  stock_quantity: args.stock_quantity,
+                  buffer_quantity: args.buffer_quantity,
+                  status: args.status,
+                  is_active: args.is_active,
+                },
+              ]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or `name` and `price`.' };
+        }
+        return runBulkMutation(entries, 'createProduct', (item) =>
+          ProductsService.createProduct(restaurantId, item)
+        );
+      },
+    }),
+
+    updateProduct: tool({
+      description:
+        'Updates one or multiple menu products (use `items` array for >1 entries). Always include human-readable `target_name`; only add `id` if disambiguating duplicates. Requires user approval.',
+      inputSchema: z.object({
+        items: z.array(productUpdateItemSchema).optional().describe('Bulk update multiple products in one approval'),
+        target_name: z.string().optional().describe('Current product name'),
+        id: z.string().optional(),
+        product_name_or_id: z.string().optional(),
+        name: z.string().optional(),
+        description: z.string().optional(),
+        price: z.number().nonnegative().optional(),
+        category: z.string().optional(),
+        counter: z.string().optional(),
+        stock_quantity: z.number().nonnegative().optional(),
+        stock_delta: z.number().optional(),
+        buffer_quantity: z.number().nonnegative().optional(),
+        status: z.enum(['AVAILABLE', 'LOW_STOCK', 'OUT_OF_STOCK']).optional(),
+        is_active: z.boolean().optional(),
+      }),
+      execute: async (args) => {
+        const singleTarget = args.target_name || args.product_name_or_id || args.id;
+        const entries =
+          args.items && args.items.length > 0
+            ? args.items
+            : singleTarget
+            ? [
+                {
+                  target_name: args.target_name,
+                  id: args.id,
+                  product_name_or_id: args.product_name_or_id,
+                  name: args.name,
+                  description: args.description,
+                  price: args.price,
+                  category: args.category,
+                  counter: args.counter,
+                  stock_quantity: args.stock_quantity,
+                  stock_delta: args.stock_delta,
+                  buffer_quantity: args.buffer_quantity,
+                  status: args.status,
+                  is_active: args.is_active,
+                },
+              ]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or `target_name`.' };
+        }
+        return runBulkMutation(entries, 'updateProduct', async (item) => {
+          const lookup = item.id || item.target_name || item.product_name_or_id || item.name || '';
+          const current = await ProductsService.findProduct(restaurantId, lookup);
+          if (!current) {
+            throw new Error(`Could not find active product "${item.target_name || lookup}".`);
+          }
+          const updates: Record<string, unknown> = {};
+          if (item.name !== undefined) updates.name = item.name.trim();
+          if (item.description !== undefined) updates.description = item.description.trim();
+          if (item.price !== undefined) updates.price = item.price;
+          if (item.category !== undefined) updates.category = item.category.trim();
+          if (item.counter !== undefined) updates.counter = item.counter.trim();
+          if (item.stock_quantity !== undefined) {
+            updates.stock_quantity = item.stock_quantity;
+          } else if (item.stock_delta !== undefined) {
+            updates.stock_quantity = Math.max(0, current.stock_quantity + item.stock_delta);
+          }
+          if (item.buffer_quantity !== undefined) updates.buffer_quantity = item.buffer_quantity;
+          if (item.status !== undefined) updates.status = item.status;
+          if (item.is_active !== undefined) updates.is_active = item.is_active;
+
+          return ProductsService.updateProduct(restaurantId, current.id, updates);
+        });
+      },
+    }),
+
+    deleteProduct: tool({
+      description:
+        'Deletes one or multiple menu products (use `items` array for >1 entries). Always include human-readable `name` (and `category`/`price` if available); only add `id` when removing a specific duplicate. Requires user approval.',
+      inputSchema: z.object({
+        items: z.array(productDeleteItemSchema).optional().describe('Bulk delete products with human-readable names'),
+        name: z.string().optional().describe('Product name to delete'),
+        category: z.string().optional(),
+        price: z.number().optional(),
+        id: z.string().optional(),
+        product_names_or_ids: z.array(z.string().min(1)).optional(),
+        product_name_or_id: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const entries: Array<{ name: string; id?: string }> =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.product_names_or_ids && args.product_names_or_ids.length > 0
+            ? args.product_names_or_ids.map((s) => ({ name: s }))
+            : args.name || args.product_name_or_id || args.id
+            ? [{ name: args.name || args.product_name_or_id || args.id || '', id: args.id }]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or `name`.' };
+        }
+        return runBulkMutation(entries, 'deleteProduct', async (entry) => {
+          const lookup = entry.id || entry.name;
+          const current = await ProductsService.findProduct(restaurantId, lookup);
+          if (!current) {
+            throw new Error(`Could not find active product "${entry.name}".`);
+          }
+          const deleted = await ProductsService.deleteProduct(restaurantId, current.id);
+          return { deletedProduct: current.name, category: current.category, price: current.price, result: deleted };
+        });
+      },
+    }),
+
+    listCategories: tool({
+      description: 'Lists all menu categories configured for this restaurant.',
+      inputSchema: z.object({}),
+      execute: async () => {
+        const categories = await getCategories(restaurantId);
+        return {
+          total: categories.length,
+          categories: categories.map((c: { id?: string; name?: string; sort_order?: number }) => ({
+            id: c.id,
+            name: c.name,
+            sort_order: Number(c.sort_order ?? 0),
+          })),
+        };
+      },
+    }),
+
+    createCategory: tool({
+      description:
+        'Creates one or multiple menu categories (use `names` array for >1 entries). Requires user approval.',
+      inputSchema: z.object({
+        names: z.array(z.string().min(1)).optional().describe('Bulk create multiple categories'),
+        name: z.string().optional(),
+      }),
+      execute: async ({ names, name }) => {
+        const entries =
+          names && names.length > 0 ? names : name ? [name] : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `names` or `name`.' };
+        }
+        return runBulkMutation(entries, 'createCategory', (n) =>
+          createCategory(n.trim(), restaurantId)
+        );
+      },
+    }),
+
+    deleteCategory: tool({
+      description:
+        'Deletes one or multiple menu categories (use `items` array for >1 entries). Always include category `name`. Requires user approval.',
+      inputSchema: z.object({
+        items: z.array(categoryDeleteItemSchema).optional().describe('Bulk delete categories by name'),
+        name: z.string().optional(),
+        id: z.string().optional(),
+        category_names_or_ids: z.array(z.string().min(1)).optional(),
+        category_name_or_id: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const entries: Array<{ name: string; id?: string }> =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.category_names_or_ids && args.category_names_or_ids.length > 0
+            ? args.category_names_or_ids.map((s) => ({ name: s }))
+            : args.name || args.category_name_or_id || args.id
+            ? [{ name: args.name || args.category_name_or_id || args.id || '', id: args.id }]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or `name`.' };
+        }
+        const categories = await getCategories(restaurantId);
+        return runBulkMutation(entries, 'deleteCategory', async (entry) => {
+          const match = categories.find(
+            (c: { id?: string; name?: string }) =>
+              (entry.id && c.id === entry.id) ||
+              c.id === entry.name ||
+              String(c.name || '').trim().toLowerCase() === entry.name.trim().toLowerCase()
+          );
+          if (!match) {
+            throw new Error(`Could not find category "${entry.name}".`);
+          }
+          const result = await deleteCategory(restaurantId, match.id);
+          return { deletedCategory: match.name, result };
+        });
+      },
+    }),
+
+    reorderCategories: tool({
+      description:
+        'Reorders menu categories for the Customer Menu and POS (pass `ordered_categories` array of category names from first to last). Requires user approval.',
+      inputSchema: z.object({
+        ordered_categories: z
+          .array(z.string().min(1))
+          .min(1)
+          .describe('Ordered list of category names from first (#1) to last'),
+      }),
+      execute: async ({ ordered_categories }) => {
+        const existing = await getCategories(restaurantId);
+        const byLower = new Map<string, { id: string; name: string }>();
+        for (const c of existing) {
+          byLower.set(String(c.name || '').trim().toLowerCase(), { id: c.id, name: c.name });
+        }
+        const orderedIds: string[] = [];
+        const matchedNames: string[] = [];
+        const seen = new Set<string>();
+        for (const name of ordered_categories) {
+          const match = byLower.get(name.trim().toLowerCase());
+          if (match && !seen.has(match.id)) {
+            orderedIds.push(match.id);
+            matchedNames.push(match.name);
+            seen.add(match.id);
+          }
+        }
+        for (const c of existing) {
+          if (!seen.has(c.id)) orderedIds.push(c.id);
+        }
+        if (orderedIds.length === 0) {
+          return { error: 'No matching categories found to reorder.' };
+        }
+        const res = await updateCategorySequence(restaurantId, orderedIds);
+        if (!res.success) {
+          return { error: res.error || 'Failed to reorder categories.' };
+        }
+        return {
+          status: 'EXECUTED',
+          action: 'reorderCategories',
+          bulk: true,
+          count: matchedNames.length,
+          totalRequested: ordered_categories.length,
+          ordered: matchedNames,
+        };
+      },
+    }),
+
+    reorderMenuItems: tool({
+      description:
+        'Reorders menu items/products for the Customer Menu and POS (pass `ordered_items` array of product names from first to last). Requires user approval.',
+      inputSchema: z.object({
+        ordered_items: z
+          .array(z.string().min(1))
+          .min(1)
+          .describe('Ordered list of menu item names from first (#1) to last'),
+      }),
+      execute: async ({ ordered_items }) => {
+        const existing = await ProductsService.listProducts(restaurantId, { active_only: true });
+        const byLower = new Map<string, { id: string; name: string }>();
+        for (const p of existing) {
+          byLower.set(String(p.name || '').trim().toLowerCase(), { id: p.id, name: p.name });
+        }
+        const orderedIds: string[] = [];
+        const matchedNames: string[] = [];
+        const seen = new Set<string>();
+        for (const name of ordered_items) {
+          const match = byLower.get(name.trim().toLowerCase());
+          if (match && !seen.has(match.id)) {
+            orderedIds.push(match.id);
+            matchedNames.push(match.name);
+            seen.add(match.id);
+          }
+        }
+        for (const p of existing) {
+          if (!seen.has(p.id)) orderedIds.push(p.id);
+        }
+        if (orderedIds.length === 0) {
+          return { error: 'No matching menu items found to reorder.' };
+        }
+        const res = await updateProductSequence(restaurantId, orderedIds);
+        if (!res.success) {
+          return { error: res.error || 'Failed to reorder menu items.' };
+        }
+        return {
+          status: 'EXECUTED',
+          action: 'reorderMenuItems',
+          bulk: true,
+          count: matchedNames.length,
+          totalRequested: ordered_items.length,
+          ordered: matchedNames,
+        };
+      },
+    }),
+
+    // ── Orders & Kitchen Timing ─────────────────────────────────────────────
+    listOrders: tool({
+      description: 'Lists recent or active orders filtered by status and date range.',
+      inputSchema: z.object({
+        status: z.enum(['PENDING', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED']).optional(),
+        date_from: z.string().optional(),
+        date_to: z.string().optional(),
+        limit: z.number().int().min(1).max(100).optional().default(20),
+      }),
+      execute: async (args) => {
+        const { currentBusinessDate } = await getRestaurantContext(restaurantId);
+        const date_from = args.date_from || currentBusinessDate;
+        const date_to = args.date_to || currentBusinessDate;
+        const orders = await OrdersService.listOrders(restaurantId, {
+          status: args.status,
+          date_from,
+          date_to,
+          limit: args.limit,
+        });
+        return { date_from, date_to, total: orders.length, orders };
+      },
+    }),
+
+    getOrderStatus: tool({
+      description: 'Fetches live status and item breakdown for a specific order ID or ticket number.',
+      inputSchema: z.object({
+        order_id_or_ticket: z.string().min(1),
+      }),
+      execute: async ({ order_id_or_ticket }) => {
+        const order = await OrdersService.getOrderStatus(restaurantId, order_id_or_ticket.trim());
+        return order || { error: `Order "${order_id_or_ticket}" was not found.` };
+      },
+    }),
+
+    getOrderAndKitchenTimingAnalytics: tool({
+      description:
+        'Analyzes kitchen prep efficiency, customer wait times, bottlenecks, and on-time vs delayed order metrics.',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => OperationsAnalyticsService.getOrderAndKitchenTimingAnalytics(restaurantId, args),
+    }),
+
+    // ── Finance & Expenses ──────────────────────────────────────────────────
+    getFinanceSummary: tool({
+      description: 'Returns P&L summary: revenue, COGS, operating expenses, net profit, margin, and tax liability.',
+      inputSchema: z.object({
+        start_date: z.string().optional(),
+        end_date: z.string().optional(),
+      }),
+      execute: async (args) => FinanceService.getSummary(restaurantId, args.start_date, args.end_date),
+    }),
+
+    listFinanceTransactions: tool({
+      description: 'Lists ledger transactions (sales, purchases, petty cash, overheads).',
+      inputSchema: z.object({
+        start_date: z.string().optional(),
+        end_date: z.string().optional(),
+        entry_type: z.enum(['ALL', 'INCOME', 'EXPENSE']).optional().default('ALL'),
+        category: z.string().optional(),
+        payment_method: z.string().optional(),
+        search: z.string().optional(),
+        limit: z.number().int().min(1).max(100).optional().default(25),
+      }),
+      execute: async (args) =>
+        FinanceService.getTransactions(restaurantId, {
+          startDate: args.start_date,
+          endDate: args.end_date,
+          entryType: args.entry_type,
+          category: args.category,
+          paymentMethod: args.payment_method,
+          search: args.search,
+          limit: args.limit,
+          page: 1,
+        }),
+    }),
+
+    getTillReconciliation: tool({
+      description: 'Returns cash till reconciliation for a business date and 7-day history.',
+      inputSchema: z.object({
+        business_date: z.string().optional().describe('YYYY-MM-DD date (defaults to today)'),
+      }),
+      execute: async (args) => {
+        const businessDate = args.business_date || new Date().toISOString().split('T')[0];
+        const [reconciliation, history] = await Promise.all([
+          FinanceService.getTillReconciliation(restaurantId, businessDate),
+          FinanceService.getTillHistory(restaurantId, 7),
+        ]);
+        return { business_date: businessDate, ...reconciliation, recent_history: history };
+      },
+    }),
+
+    createExpense: tool({
+      description:
+        'Records one or multiple manual operating or petty cash expenses (use `items` array for >1 entries). Requires user approval.',
+      inputSchema: z.object({
+        items: z.array(expenseCreateItemSchema).optional().describe('Bulk record multiple expenses'),
+        category: z.string().optional().default('Operating Overhead'),
+        amount: z.number().positive().optional(),
+        tax_amount: z.number().nonnegative().optional().default(0),
+        payment_method: z.string().optional().default('UPI'),
+        transaction_date: z.string().optional(),
+        description: z.string().optional(),
+        reference_number: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const entries =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.amount !== undefined
+            ? [
+                {
+                  category: args.category,
+                  amount: args.amount,
+                  tax_amount: args.tax_amount,
+                  payment_method: args.payment_method,
+                  transaction_date: args.transaction_date,
+                  description: args.description,
+                  reference_number: args.reference_number,
+                },
+              ]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or `amount`.' };
+        }
+        const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId);
+        return runBulkMutation(entries, 'createExpense', (item) =>
+          FinanceService.createExpense({
+            restaurantId,
+            category: item.category || 'Operating Overhead',
+            amount: item.amount,
+            taxAmount: item.tax_amount ?? 0,
+            paymentMethod: (item.payment_method || 'UPI').toUpperCase(),
+            description: item.description || '',
+            transactionDate: item.transaction_date || new Date().toISOString().split('T')[0],
+            referenceNumber: item.reference_number,
+            createdBy: isUuid ? userId : undefined,
+          })
+        );
+      },
+    }),
+
+    deleteExpense: tool({
+      description:
+        'Deletes one or multiple manual expense entries (use `items` array for >1 entries). Always include `category`, `amount`, and `id` so the preview shows readable details. Requires user approval.',
+      inputSchema: z.object({
+        items: z.array(expenseDeleteItemSchema).optional().describe('Bulk delete manual expenses with readable details'),
+        category: z.string().optional(),
+        amount: z.number().optional(),
+        transaction_date: z.string().optional(),
+        description: z.string().optional(),
+        id: z.string().optional(),
+        transaction_ids: z.array(z.string().min(1)).optional(),
+        transaction_id: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const entries: Array<{ id: string }> =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.transaction_ids && args.transaction_ids.length > 0
+            ? args.transaction_ids.map((id) => ({ id }))
+            : args.id || args.transaction_id
+            ? [{ id: args.id || args.transaction_id || '' }]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or `id`.' };
+        }
+        return runBulkMutation(entries, 'deleteExpense', async ({ id: txId }) => {
+          const res = await pool.query(
+            `SELECT id FROM finance_transactions
+             WHERE id = $1 AND restaurant_id = $2 AND source IN ('PETTY_CASH', 'OVERHEAD', 'OTHER')
+             LIMIT 1`,
+            [txId, restaurantId]
+          );
+          if (res.rows.length === 0) {
+            throw new Error(`Could not find deletable manual expense.`);
+          }
+          return FinanceService.deleteExpense(txId, restaurantId);
+        });
+      },
+    }),
+
+    // ── Inventory ───────────────────────────────────────────────────────────
+    getInventorySummary: tool({
+      description: 'Returns current inventory status, low-stock count, and out-of-stock ingredients.',
+      inputSchema: z.object({}),
+      execute: async () => getInventorySummary(restaurantId),
+    }),
+
+    listLowStockIngredients: tool({
+      description: 'Lists raw ingredients currently below their reorder threshold.',
+      inputSchema: z.object({}),
+      execute: async () => listLowStockIngredients(restaurantId),
+    }),
+
+    updateIngredientStock: tool({
+      description:
+        'Updates stock quantity for one or multiple raw ingredients (use `items` array for >1 entries). Always pass ingredient `name`. Requires user approval.',
+      inputSchema: z.object({
+        items: z
+          .array(
+            z.object({
+              name: z.string().optional().describe('Human-readable ingredient name'),
+              ingredient_name_or_id: z.string().optional(),
+              id: z.string().optional(),
+              new_quantity: z.number().nonnegative(),
+              unit: z.string().optional(),
+            })
+          )
+          .optional()
+          .describe('Bulk update multiple ingredient stock levels'),
+        name: z.string().optional(),
+        ingredient_name_or_id: z.string().optional(),
+        id: z.string().optional(),
+        new_quantity: z.number().nonnegative().optional(),
+        unit: z.string().optional(),
+      }),
+      execute: async ({ items, name, ingredient_name_or_id, id, new_quantity }) => {
+        const singleName = name || ingredient_name_or_id || id;
+        const entries =
+          items && items.length > 0
+            ? items
+            : singleName && new_quantity !== undefined
+            ? [{ name, ingredient_name_or_id, id, new_quantity }]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or `name` and `new_quantity`.' };
+        }
+        return runBulkMutation(entries, 'updateIngredientStock', async (entry) => {
+          const lookup = entry.id || entry.name || entry.ingredient_name_or_id || '';
+          const current = await findIngredient(restaurantId, lookup);
+          if (!current) {
+            throw new Error(`Could not find active ingredient "${entry.name || lookup}".`);
+          }
+          const updated = await updateIngredientStock(restaurantId, current.id, entry.new_quantity);
+          return {
+            ingredient: current.name,
+            previous_stock: current.current_stock,
+            new_stock: entry.new_quantity,
+            unit: current.unit,
+            result: updated,
+          };
+        });
+      },
+    }),
+
+    listIngredients: tool({
+      description: 'Lists active raw inventory ingredients with current stock, unit, and cost per unit.',
+      inputSchema: z.object({
+        search: z.string().optional(),
+      }),
+      execute: async ({ search }) => {
+        const items = await getInventoryItems(restaurantId, { is_active: true, search });
+        return {
+          total: items.length,
+          ingredients: items.map((i) => ({
+            name: i.name,
+            unit: i.unit,
+            current_stock: Number(i.current_stock),
+            min_stock: Number(i.min_stock),
+            cost_per_unit: Number(i.cost_per_unit),
+            category: i.category_name || 'Uncategorized',
+          })),
+        };
+      },
+    }),
+
+    createIngredient: tool({
+      description:
+        'Creates one or multiple raw inventory ingredients (use `items` array for >1 entries). Requires user approval.',
+      inputSchema: z.object({
+        items: z
+          .array(
+            z.object({
+              name: z.string().min(1),
+              unit: z.string().optional().default('kg'),
+              current_stock: z.number().nonnegative().optional().default(0),
+              min_stock: z.number().nonnegative().optional().default(0),
+              max_stock: z.number().nonnegative().optional(),
+              cost_per_unit: z.number().nonnegative().optional().default(0),
+              storage_location: z.string().optional(),
+            })
+          )
+          .optional(),
+        name: z.string().optional(),
+        unit: z.string().optional().default('kg'),
+        current_stock: z.number().nonnegative().optional().default(0),
+        min_stock: z.number().nonnegative().optional().default(0),
+        max_stock: z.number().nonnegative().optional(),
+        cost_per_unit: z.number().nonnegative().optional().default(0),
+        storage_location: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const entries =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.name
+            ? [
+                {
+                  name: args.name,
+                  unit: args.unit,
+                  current_stock: args.current_stock,
+                  min_stock: args.min_stock,
+                  max_stock: args.max_stock,
+                  cost_per_unit: args.cost_per_unit,
+                  storage_location: args.storage_location,
+                },
+              ]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or ingredient `name`.' };
+        }
+        return runBulkMutation(entries, 'createIngredient', (item) =>
+          createInventoryItem(restaurantId, {
+            name: item.name,
+            unit: item.unit || 'kg',
+            current_stock: item.current_stock ?? 0,
+            min_stock: item.min_stock ?? 0,
+            max_stock: item.max_stock,
+            cost_per_unit: item.cost_per_unit ?? 0,
+            storage_location: item.storage_location,
+          })
+        );
+      },
+    }),
+
+    deleteIngredient: tool({
+      description:
+        'Deactivates/deletes one or multiple raw inventory ingredients (use `items` array for >1 entries). Always pass ingredient `name`. Requires user approval.',
+      inputSchema: z.object({
+        items: z
+          .array(
+            z.object({
+              name: z.string().min(1),
+              unit: z.string().optional(),
+              id: z.string().optional(),
+            })
+          )
+          .optional(),
+        name: z.string().optional(),
+        id: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const entries =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.name || args.id
+            ? [{ name: args.name || args.id || '', id: args.id }]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or ingredient `name`.' };
+        }
+        return runBulkMutation(entries, 'deleteIngredient', async (entry) => {
+          const current = await findIngredient(restaurantId, entry.id || entry.name);
+          if (!current) {
+            throw new Error(`Could not find active ingredient "${entry.name}".`);
+          }
+          await updateInventoryItem(restaurantId, current.id, { is_active: false });
+          return { deletedIngredient: current.name };
+        });
+      },
+    }),
+
+    listRecipes: tool({
+      description: 'Lists configured menu product recipes (BOM) with ingredient quantities and total cost.',
+      inputSchema: z.object({}),
+      execute: async () => {
+        const recipes = await getRecipes(restaurantId);
+        return {
+          total: recipes.length,
+          recipes: recipes.map((r) => ({
+            product_name: r.product_name,
+            yield_servings: r.yield_servings,
+            total_cost: r.total_cost,
+            ingredients: (r.items || []).map((i) => ({
+              ingredient_name: i.item_name,
+              quantity: i.quantity,
+              unit: i.unit,
+            })),
+          })),
+        };
+      },
+    }),
+
+    createRecipe: tool({
+      description:
+        'Creates or updates a recipe (Bill of Materials) linking a menu product to raw inventory ingredients (use `items` array for >1 recipes). Requires user approval.',
+      inputSchema: z.object({
+        items: z
+          .array(
+            z.object({
+              product_name: z.string().min(1),
+              instructions: z.string().optional(),
+              yield_servings: z.number().positive().optional().default(1),
+              ingredients: z
+                .array(
+                  z.object({
+                    ingredient_name: z.string().min(1),
+                    quantity: z.number().positive(),
+                    unit: z.string().optional(),
+                    notes: z.string().optional(),
+                  })
+                )
+                .min(1),
+            })
+          )
+          .optional(),
+        product_name: z.string().optional(),
+        instructions: z.string().optional(),
+        yield_servings: z.number().positive().optional().default(1),
+        ingredients: z
+          .array(
+            z.object({
+              ingredient_name: z.string().min(1),
+              quantity: z.number().positive(),
+              unit: z.string().optional(),
+              notes: z.string().optional(),
+            })
+          )
+          .optional(),
+      }),
+      execute: async (args) => {
+        const entries =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.product_name && args.ingredients && args.ingredients.length > 0
+            ? [
+                {
+                  product_name: args.product_name,
+                  instructions: args.instructions,
+                  yield_servings: args.yield_servings,
+                  ingredients: args.ingredients,
+                },
+              ]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or `product_name` with `ingredients`.' };
+        }
+        return runBulkMutation(entries, 'createRecipe', async (entry) => {
+          const product = await ProductsService.findProduct(restaurantId, entry.product_name);
+          if (!product) {
+            throw new Error(`Could not find active menu product "${entry.product_name}".`);
+          }
+          const resolvedItems: Array<{ item_id: string; quantity: number; unit: string; notes?: string }> = [];
+          for (const ing of entry.ingredients) {
+            const foundIng = await findIngredient(restaurantId, ing.ingredient_name);
+            if (!foundIng) {
+              throw new Error(`Could not find active ingredient "${ing.ingredient_name}".`);
+            }
+            resolvedItems.push({
+              item_id: foundIng.id,
+              quantity: ing.quantity,
+              unit: ing.unit || foundIng.unit || 'kg',
+              notes: ing.notes,
+            });
+          }
+          const saved = await upsertRecipe(restaurantId, {
+            product_id: product.id,
+            instructions: entry.instructions,
+            yield_servings: entry.yield_servings ?? 1,
+            items: resolvedItems,
+          });
+          return { product_name: product.name, total_cost: saved.total_cost, recipe: saved };
+        });
+      },
+    }),
+
+    deleteRecipe: tool({
+      description:
+        'Deletes one or multiple product recipes by `product_name` (use `items` array for >1 recipes). Requires user approval.',
+      inputSchema: z.object({
+        items: z.array(z.object({ product_name: z.string().min(1) })).optional(),
+        product_name: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const entries =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.product_name
+            ? [{ product_name: args.product_name }]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or `product_name`.' };
+        }
+        return runBulkMutation(entries, 'deleteRecipe', async ({ product_name }) => {
+          const product = await ProductsService.findProduct(restaurantId, product_name);
+          if (!product) {
+            throw new Error(`Could not find active menu product "${product_name}".`);
+          }
+          const res = await pool.query(
+            `DELETE FROM recipes WHERE restaurant_id = $1 AND product_id = $2 RETURNING id`,
+            [restaurantId, product.id]
+          );
+          if (res.rows.length === 0) {
+            throw new Error(`No recipe found for "${product.name}".`);
+          }
+          return { deletedRecipeFor: product.name };
+        });
+      },
+    }),
+
+    listSuppliers: tool({
+      description: 'Lists active inventory suppliers.',
+      inputSchema: z.object({}),
+      execute: async () => {
+        const suppliers = await getSuppliers(restaurantId);
+        return {
+          total: suppliers.length,
+          suppliers: suppliers.map((s) => ({
+            name: s.name,
+            contact_person: s.contact_person || '',
+            phone: s.phone || '',
+            email: s.email || '',
+            total_purchases: Number(s.total_purchases || 0),
+            products_count: Number(s.products_count || 0),
+            outstanding_balance: Number(s.outstanding_balance || 0),
+          })),
+        };
+      },
+    }),
+
+    createSupplier: tool({
+      description:
+        'Creates one or multiple inventory suppliers (use `items` array for >1 suppliers). Requires user approval.',
+      inputSchema: z.object({
+        items: z
+          .array(
+            z.object({
+              name: z.string().min(1),
+              contact_person: z.string().optional(),
+              phone: z.string().optional(),
+              email: z.string().optional(),
+              address: z.string().optional(),
+              gst_number: z.string().optional(),
+              outstanding_balance: z.number().nonnegative().optional().default(0),
+            })
+          )
+          .optional(),
+        name: z.string().optional(),
+        contact_person: z.string().optional(),
+        phone: z.string().optional(),
+        email: z.string().optional(),
+        address: z.string().optional(),
+        gst_number: z.string().optional(),
+        outstanding_balance: z.number().nonnegative().optional().default(0),
+      }),
+      execute: async (args) => {
+        const entries =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.name
+            ? [
+                {
+                  name: args.name,
+                  contact_person: args.contact_person,
+                  phone: args.phone,
+                  email: args.email,
+                  address: args.address,
+                  gst_number: args.gst_number,
+                  outstanding_balance: args.outstanding_balance,
+                },
+              ]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or supplier `name`.' };
+        }
+        return runBulkMutation(entries, 'createSupplier', (item) =>
+          createSupplier(restaurantId, item)
+        );
+      },
+    }),
+
+    deleteSupplier: tool({
+      description:
+        'Deactivates/deletes one or multiple inventory suppliers by `name` (use `items` array for >1 suppliers). Requires user approval.',
+      inputSchema: z.object({
+        items: z.array(z.object({ name: z.string().min(1) })).optional(),
+        name: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const entries =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.name
+            ? [{ name: args.name }]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or supplier `name`.' };
+        }
+        const suppliers = await getSuppliers(restaurantId);
+        return runBulkMutation(entries, 'deleteSupplier', async ({ name }) => {
+          const match = suppliers.find(
+            (s) => s.name.trim().toLowerCase() === name.trim().toLowerCase()
+          );
+          if (!match) {
+            throw new Error(`Could not find active supplier "${name}".`);
+          }
+          await updateSupplier(restaurantId, match.id, { is_active: false });
+          return { deletedSupplier: match.name };
+        });
+      },
+    }),
+
+    recordWastage: tool({
+      description:
+        'Records inventory wastage for one or multiple ingredients (use `items` array for >1 entries). Requires user approval.',
+      inputSchema: z.object({
+        items: z
+          .array(
+            z.object({
+              ingredient_name: z.string().min(1),
+              quantity: z.number().positive(),
+              reason: z.string().min(1),
+              notes: z.string().optional(),
+            })
+          )
+          .optional(),
+        ingredient_name: z.string().optional(),
+        quantity: z.number().positive().optional(),
+        reason: z.string().optional(),
+        notes: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const entries =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.ingredient_name && args.quantity && args.reason
+            ? [
+                {
+                  ingredient_name: args.ingredient_name,
+                  quantity: args.quantity,
+                  reason: args.reason,
+                  notes: args.notes,
+                },
+              ]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or `ingredient_name`, `quantity`, and `reason`.' };
+        }
+        return runBulkMutation(entries, 'recordWastage', async (entry) => {
+          const current = await findIngredient(restaurantId, entry.ingredient_name);
+          if (!current) {
+            throw new Error(`Could not find active ingredient "${entry.ingredient_name}".`);
+          }
+          return recordWastage(restaurantId, {
+            item_id: current.id,
+            quantity: entry.quantity,
+            reason: entry.reason,
+            notes: entry.notes,
+          });
+        });
+      },
+    }),
+
+    deletePurchaseOrder: tool({
+      description:
+        'Deletes one or multiple purchase orders by `po_number` and reverses their stock changes (use `items` array for >1 entries). Requires user approval.',
+      inputSchema: z.object({
+        items: z
+          .array(
+            z.object({
+              po_number: z.string().min(1),
+              supplier_name: z.string().optional(),
+              total_amount: z.number().optional(),
+            })
+          )
+          .optional(),
+        po_number: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const entries =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.po_number
+            ? [{ po_number: args.po_number }]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or `po_number`.' };
+        }
+        const pos = await getPurchaseOrders(restaurantId);
+        return runBulkMutation(entries, 'deletePurchaseOrder', async ({ po_number }) => {
+          const match = pos.find(
+            (p) => String(p.po_number || '').trim().toLowerCase() === po_number.trim().toLowerCase()
+          );
+          if (!match) {
+            throw new Error(`Could not find purchase order "${po_number}".`);
+          }
+          await deletePurchaseOrder(restaurantId, match.id);
+          return { deletedPurchaseOrder: match.po_number };
+        });
+      },
+    }),
+
+    // ── Tables & Floor Performance ──────────────────────────────────────────
+    getTableOccupancy: tool({
+      description: 'Returns live dining table occupancy (occupied vs vacant tables).',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => TablesService.getTableOccupancy(restaurantId, args),
+    }),
+
+    getTableTurnover: tool({
+      description: 'Returns table turnover rates over a date range.',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => TablesService.getTableTurnover(restaurantId, args),
+    }),
+
+    getAverageTableTurnTime: tool({
+      description: 'Returns average dining duration / table turn time in minutes.',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => TablesService.getAverageTableTurnTime(restaurantId, args),
+    }),
+
+    getTableUtilization: tool({
+      description: 'Returns seat capacity and table utilization percentages.',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => TablesService.getTableUtilization(restaurantId, args),
+    }),
+
+    getTableUsageByHour: tool({
+      description: 'Returns hourly dining table usage across the day.',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => TablesService.getTableUsageByHour(restaurantId, args),
+    }),
+
+    getTablePerformance: tool({
+      description: 'Returns per-table revenue, orders, and turn performance.',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => TablesService.getTablePerformance(restaurantId, args),
+    }),
+
+    getTopTablesByRevenue: tool({
+      description: 'Returns highest revenue-generating dining tables.',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => TablesService.getTopTablesByRevenue(restaurantId, args),
+    }),
+
+    getBottomTablesByRevenue: tool({
+      description: 'Returns lowest revenue-generating dining tables.',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => TablesService.getBottomTablesByRevenue(restaurantId, args),
+    }),
+
+    getTableCapacityPerformance: tool({
+      description: 'Returns performance grouped by table seating capacity (2-top, 4-top, etc.).',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => TablesService.getTableCapacityPerformance(restaurantId, args),
+    }),
+
+    getRevenuePerTableHour: tool({
+      description: 'Returns RevPASH / revenue per table hour.',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => TablesService.getRevenuePerTableHour(restaurantId, args),
+    }),
+
+    getTableOperationsInsights: tool({
+      description: 'Returns combined operational insights for dining floor and table efficiency.',
+      inputSchema: dateRangeSchema,
+      execute: async (args) => OperationsAnalyticsService.getTableOperationsInsights(restaurantId, args),
+    }),
+
+    // ── Knowledge, Settings (Non-Hardware) & External ───────────────────────
+    getRestaurantSettings: tool({
+      description:
+        'Returns current restaurant Profile & Contact, Branding, Menu/Bill display, and Operating Hours (excludes hardware/printer settings).',
+      inputSchema: z.object({}),
+      execute: async () => {
+        const res = await pool.query(
+          `SELECT name, phone, address, country, country_code, state, state_code, district, city,
+                  latitude, longitude, logo_url, primary_color, secondary_color,
+                  menu_layout, menu_title, menu_description, bill_header_display, bill_footer_message,
+                  timezone, opening_time, closing_time, rollover_time, is_service_active, service_message
+           FROM restaurants WHERE id = $1 LIMIT 1`,
+          [restaurantId]
+        );
+        const r = res.rows[0];
+        if (!r) return { error: 'Restaurant not found.' };
+        return {
+          profile: {
+            name: r.name,
+            phone: r.phone || '',
+            address: r.address || '',
+            country: r.country || '',
+            state: r.state || '',
+            district: r.district || '',
+            city: r.city || '',
+            latitude: r.latitude != null ? Number(r.latitude) : null,
+            longitude: r.longitude != null ? Number(r.longitude) : null,
+          },
+          branding: {
+            logo_url: r.logo_url || '',
+            primary_color: r.primary_color || '',
+            secondary_color: r.secondary_color || '',
+            menu_layout: r.menu_layout || '',
+            menu_title: r.menu_title || '',
+            menu_description: r.menu_description || '',
+            bill_header_display: r.bill_header_display || 'BOTH',
+            bill_footer_message: r.bill_footer_message || '',
+          },
+          operations: {
+            timezone: r.timezone || 'Asia/Kolkata',
+            opening_time: r.opening_time || null,
+            closing_time: r.closing_time || null,
+            rollover_time: r.rollover_time || null,
+            is_service_active: Boolean(r.is_service_active),
+            service_message: r.service_message || '',
+          },
+        };
+      },
+    }),
+
+    updateRestaurantSettings: tool({
+      description:
+        'Updates restaurant Profile & Contact, Branding, Menu/Bill display, or Operating Hours & Service Status. Does NOT allow editing hardware, printers, KDS, or auto-print settings. Requires user approval.',
+      inputSchema: z.object({
+        // Profile & Contact
+        name: z.string().min(1).optional(),
+        phone: z.string().optional(),
+        address: z.string().optional(),
+        country: z.string().optional(),
+        country_code: z.string().optional(),
+        state: z.string().optional(),
+        state_code: z.string().optional(),
+        district: z.string().optional(),
+        city: z.string().optional(),
+        latitude: z.number().optional(),
+        longitude: z.number().optional(),
+        // Branding & Menu/Bill Display
+        logo_url: z.string().optional(),
+        primary_color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Must be a 6-digit hex color like #059669').optional(),
+        secondary_color: z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Must be a 6-digit hex color like #FFFFFF').optional(),
+        menu_layout: z.string().optional(),
+        menu_title: z.string().optional(),
+        menu_description: z.string().optional(),
+        bill_header_display: z.enum(['BOTH', 'NAME', 'LOGO']).optional(),
+        bill_footer_message: z.string().optional(),
+        // Hours & Service Status
+        timezone: z.string().optional(),
+        opening_time: z.string().optional().describe('HH:MM or HH:MM:SS 24-hour time'),
+        closing_time: z.string().optional().describe('HH:MM or HH:MM:SS 24-hour time'),
+        rollover_time: z.string().optional().describe('HH:MM or HH:MM:SS 24-hour time'),
+        is_service_active: z.boolean().optional(),
+        service_message: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const allowedColumns: Array<{ key: keyof typeof args; col: string; transform?: (v: unknown) => unknown }> = [
+          { key: 'name', col: 'name', transform: (v) => String(v).trim() },
+          { key: 'phone', col: 'phone', transform: (v) => String(v).trim() || null },
+          { key: 'address', col: 'address', transform: (v) => String(v).trim() || null },
+          { key: 'country', col: 'country', transform: (v) => String(v).trim() || null },
+          { key: 'country_code', col: 'country_code', transform: (v) => String(v).trim() || null },
+          { key: 'state', col: 'state', transform: (v) => String(v).trim() || null },
+          { key: 'state_code', col: 'state_code', transform: (v) => String(v).trim() || null },
+          { key: 'district', col: 'district', transform: (v) => String(v).trim() || null },
+          { key: 'city', col: 'city', transform: (v) => String(v).trim() || null },
+          { key: 'latitude', col: 'latitude', transform: (v) => Number(v) },
+          { key: 'longitude', col: 'longitude', transform: (v) => Number(v) },
+          { key: 'logo_url', col: 'logo_url', transform: (v) => String(v).trim() || null },
+          { key: 'primary_color', col: 'primary_color' },
+          { key: 'secondary_color', col: 'secondary_color' },
+          { key: 'menu_layout', col: 'menu_layout', transform: (v) => String(v).trim() || null },
+          { key: 'menu_title', col: 'menu_title', transform: (v) => String(v).trim() || null },
+          { key: 'menu_description', col: 'menu_description', transform: (v) => String(v).trim() || null },
+          { key: 'bill_header_display', col: 'bill_header_display' },
+          { key: 'bill_footer_message', col: 'bill_footer_message', transform: (v) => String(v).trim() || null },
+          { key: 'timezone', col: 'timezone', transform: (v) => String(v).trim() },
+          { key: 'opening_time', col: 'opening_time', transform: (v) => String(v).trim() },
+          { key: 'closing_time', col: 'closing_time', transform: (v) => String(v).trim() },
+          { key: 'rollover_time', col: 'rollover_time', transform: (v) => String(v).trim() },
+          { key: 'is_service_active', col: 'is_service_active', transform: (v) => Boolean(v) },
+          { key: 'service_message', col: 'service_message', transform: (v) => String(v).trim() || null },
+        ];
+
+        const setClauses: string[] = [];
+        const values: unknown[] = [];
+        const updatedFields: Record<string, unknown> = {};
+
+        for (const item of allowedColumns) {
+          const rawVal = args[item.key];
+          if (rawVal !== undefined) {
+            const val = item.transform ? item.transform(rawVal) : rawVal;
+            values.push(val);
+            setClauses.push(`${item.col} = $${values.length}`);
+            updatedFields[item.key] = val;
+          }
+        }
+
+        if (setClauses.length === 0) {
+          return { error: 'No settings fields were provided to update.' };
+        }
+
+        values.push(restaurantId);
+        await pool.query(
+          `UPDATE restaurants SET ${setClauses.join(', ')}, updated_at = NOW() WHERE id = $${values.length}`,
+          values
+        );
+
+        return {
+          status: 'EXECUTED',
+          action: 'updateRestaurantSettings',
+          updated_fields: updatedFields,
+        };
+      },
+    }),
+
+    searchRestaurantKnowledge: tool({
+      description: 'Returns restaurant configuration, operating hours, active staff count, and menu categories.',
+      inputSchema: z.object({
+        query: z.string().optional(),
+      }),
+      execute: async (args) => searchRestaurantKnowledge(restaurantId, args),
+    }),
+
+    getHolidays: tool({
+      description: 'Returns public, national, and state holidays within a date range.',
+      inputSchema: z.object({
+        startDate: z.string().optional().describe('YYYY-MM-DD start'),
+        endDate: z.string().optional().describe('YYYY-MM-DD end'),
+      }),
+      execute: async (args) => getHolidays(restaurantId, args),
+    }),
+
+    getWeather: tool({
+      description: 'Returns local weather forecast for the restaurant location.',
+      inputSchema: z.object({
+        startDate: z.string().optional().describe('YYYY-MM-DD start date'),
+        endDate: z.string().optional().describe('YYYY-MM-DD end date'),
+        includeHourly: z.boolean().optional().default(false),
+      }),
+      execute: async (args) => getWeatherTool(restaurantId, args),
+    }),
+  };
+
+  const compactForModel = (raw: unknown): unknown => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+    const obj = raw as Record<string, unknown>;
+    const compacted: Record<string, unknown> = {};
+    let didTruncate = false;
+    for (const [k, v] of Object.entries(obj)) {
+      if (Array.isArray(v) && v.length > 8) {
+        compacted[k] = v.slice(0, 8);
+        compacted[`${k}_total_count`] = v.length;
+        didTruncate = true;
+      } else {
+        compacted[k] = v;
+      }
+    }
+    if (didTruncate) {
+      compacted.ui_note = 'Truncated arrays to 8 items for brevity; full data is rendered in the UI.';
+    }
+    return compacted;
+  };
+
+  const tools: ToolSet = {};
+  const toolApproval: Record<string, 'user-approval'> = {};
+
+  for (const [name, definition] of Object.entries(allTools)) {
+    if (AIAccessControlService.isToolAuthorized(name, profile)) {
+      const isMutating = MUTATING_TOOL_NAMES.has(name);
+      if (isMutating) {
+        tools[name] = definition;
+        toolApproval[name] = 'user-approval';
+      } else {
+        tools[name] = {
+          ...definition,
+          toModelOutput: ({ output }: { output: unknown }) => ({
+            type: 'json' as const,
+            value: compactForModel(output) as never,
+          }),
+        };
+      }
+    }
+  }
+
+  return { tools, toolApproval };
+}
+

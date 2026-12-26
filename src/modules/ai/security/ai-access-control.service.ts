@@ -2,7 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getRestaurantById, getRestaurantBySlug, getRestaurantModules } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { hasModulePermission } from '@/lib/admin-modules';
-import { AIModuleName } from '../modules/ai-module.interface';
+export type AIModuleName =
+  | 'sales'
+  | 'products'
+  | 'orders'
+  | 'finance'
+  | 'inventory'
+  | 'tables'
+  | 'knowledge'
+  | 'external';
 import { AIAgentError } from '../errors/ai-error-handler';
 
 export interface RestaurantAccessProfile {
@@ -42,6 +50,8 @@ const TOOL_RBAC_REQUIREMENT: Record<string, string> = {
   listCategories: 'products',
   createCategory: 'products',
   deleteCategory: 'products',
+  reorderCategories: 'products',
+  reorderMenuItems: 'products',
   // Orders
   listOrders: 'orders',
   getOrderStatus: 'orders',
@@ -56,6 +66,17 @@ const TOOL_RBAC_REQUIREMENT: Record<string, string> = {
   getInventorySummary: 'inventory',
   listLowStockIngredients: 'inventory',
   updateIngredientStock: 'inventory',
+  listIngredients: 'inventory',
+  createIngredient: 'inventory',
+  deleteIngredient: 'inventory',
+  listRecipes: 'inventory',
+  createRecipe: 'inventory',
+  deleteRecipe: 'inventory',
+  listSuppliers: 'inventory',
+  createSupplier: 'inventory',
+  deleteSupplier: 'inventory',
+  recordWastage: 'inventory',
+  deletePurchaseOrder: 'inventory',
   // Tables
   getTableOccupancy: 'tables',
   getTableTurnover: 'tables',
@@ -68,7 +89,9 @@ const TOOL_RBAC_REQUIREMENT: Record<string, string> = {
   getTableCapacityPerformance: 'tables',
   getRevenuePerTableHour: 'tables',
   getTableOperationsInsights: 'tables',
-  // Knowledge & External
+  // Knowledge, Settings & External
+  getRestaurantSettings: 'settings',
+  updateRestaurantSettings: 'settings',
   searchRestaurantKnowledge: 'settings',
   getHolidays: 'analytics',
   getWeather: 'analytics',
@@ -78,6 +101,17 @@ const TOOL_SUBSCRIPTION_MODULE: Record<string, string> = {
   getInventorySummary: 'INVENTORY',
   listLowStockIngredients: 'INVENTORY',
   updateIngredientStock: 'INVENTORY',
+  listIngredients: 'INVENTORY',
+  createIngredient: 'INVENTORY',
+  deleteIngredient: 'INVENTORY',
+  listRecipes: 'INVENTORY',
+  createRecipe: 'INVENTORY',
+  deleteRecipe: 'INVENTORY',
+  listSuppliers: 'INVENTORY',
+  createSupplier: 'INVENTORY',
+  deleteSupplier: 'INVENTORY',
+  recordWastage: 'INVENTORY',
+  deletePurchaseOrder: 'INVENTORY',
   getFinanceSummary: 'FINANCE_MANAGEMENT',
   listFinanceTransactions: 'FINANCE_MANAGEMENT',
   getTillReconciliation: 'FINANCE_MANAGEMENT',

@@ -1,14 +1,15 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { useRouter, usePathname, useParams } from 'next/navigation';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { authService } from '@/app/services/auth.api';
-import { ClipboardList, Wallet, UtensilsCrossed, Box, Settings, Receipt, Users, AlertTriangle, Sparkles, Bot, LayoutGrid, Boxes, Store, BarChart3, LogOut, PanelLeftClose, PanelLeftOpen, Gift, Landmark } from 'lucide-react';
+import { ClipboardList, Wallet, UtensilsCrossed, Box, Settings, Receipt, Users, AlertTriangle, Sparkles, WandSparkles, Bot, LayoutGrid, Boxes, Store, BarChart3, LogOut, PanelLeftClose, PanelLeftOpen, Gift, Landmark } from 'lucide-react';
 
 import { useRestaurant } from '@/hooks/useRestaurant';
 import { ServiceToggle } from '@/components/ServiceToggle';
 import { AIAnalystWidget } from '@/components/ai/AIAnalystWidget';
+import { AICoachMark, getAICoachMarkStorageKey, persistCoachMarkSeen } from '@/components/ai/AICoachMark';
 import { AdminLayoutProvider, useAdminLayout } from '@/context/AdminLayoutContext';
 import { LogoutConfirmModal } from '@/components/ui/LogoutConfirmModal';
 import { PrintStationListener } from '@/components/PrintStationListener';
@@ -23,6 +24,9 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isAiWidgetOpen, setIsAiWidgetOpen] = useState(false);
+  const [queuedAiPrompt, setQueuedAiPrompt] = useState<string | null>(null);
+  const askAiButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     try {
@@ -128,6 +132,47 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
   }, [pathname, slug, currentUser?.is_staff, router]);
 
   const isSuperAdminOrOwner = currentUser?.is_admin === true || (currentUser?.permissions && currentUser.permissions.includes('*'));
+  const hasAIAccess = Boolean(
+    !loading &&
+    !resLoading &&
+    currentUser &&
+    isSuperAdminOrOwner &&
+    !isMaximized &&
+    !pathname.includes('/admin/ai-analyst')
+  );
+  const coachMarkUserKey = currentUser?.id || currentUser?.userId || currentUser?.email;
+
+  const handleAiOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      setIsAiWidgetOpen(nextOpen);
+      if (nextOpen) {
+        persistCoachMarkSeen(getAICoachMarkStorageKey(coachMarkUserKey));
+      }
+    },
+    [coachMarkUserKey]
+  );
+
+  const handleTryAiFromCoachMark = useCallback(
+    (examplePrompt?: string) => {
+      if (examplePrompt) {
+        setQueuedAiPrompt(examplePrompt);
+      }
+      handleAiOpenChange(true);
+    },
+    [handleAiOpenChange]
+  );
+
+  useEffect(() => {
+    if (!hasAIAccess) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        handleAiOpenChange(!isAiWidgetOpen);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hasAIAccess, isAiWidgetOpen, handleAiOpenChange]);
 
   const allNavLinks = [
     ...(showOrdering ? [{ key: 'pos', name: 'POS', href: `/${slug}/admin/pos`, icon: <Store size={20} strokeWidth={2.5} /> }] : []),
@@ -508,6 +553,68 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
               </Link>
             );
           })}
+          {hasAIAccess && (
+            <button
+              ref={askAiButtonRef}
+              type="button"
+              onClick={() => {
+                setSidebarOpen(false);
+                handleAiOpenChange(true);
+              }}
+              title="Ask AI (⌘K)"
+              aria-label="Ask AI"
+              aria-expanded={isAiWidgetOpen}
+              style={{
+                width: isCollapsed ? '44px' : 'calc(100% - 24px)',
+                height: '40px',
+                margin: isCollapsed ? '8px auto 0' : '10px 12px 0',
+                padding: isCollapsed ? '0' : '0 14px',
+                borderRadius: '9999px',
+                border: `2px solid ${restaurant?.primary_color || 'var(--primary, #059669)'}`,
+                background: '#FFFFFF',
+                color: '#0F172A',
+                cursor: 'pointer',
+                boxShadow: '0 4px 14px rgba(15, 23, 42, 0.08)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isCollapsed ? 'center' : 'space-between',
+                gap: '8px',
+                fontSize: '13.5px',
+                fontWeight: 700,
+                transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+              }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
+                <WandSparkles
+                  size={16}
+                  color={restaurant?.primary_color || '#059669'}
+                  style={{ flexShrink: 0 }}
+                />
+                {!isCollapsed && (
+                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    Ask AI
+                  </span>
+                )}
+              </span>
+              {!isCollapsed && (
+                <kbd
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    padding: '2px 6px',
+                    borderRadius: '9999px',
+                    background: '#F1F5F9',
+                    color: '#475569',
+                    border: '1px solid #E2E8F0',
+                    fontFamily: 'inherit',
+                    lineHeight: 1.2,
+                  }}
+                >
+                  ⌘K
+                </kbd>
+              )}
+            </button>
+          )}
         </nav>
         <div className="sidebar-footer-section" style={{ borderTop: '1px solid var(--border)', padding: isCollapsed ? '12px 8px' : '12px 14px' }}>
           {currentUser ? (
@@ -706,7 +813,26 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
         </div>
         {children}
         <PrintStationListener />
-        {!isMaximized && isSuperAdminOrOwner && pathname.includes('/admin/analytics') && !pathname.includes('/admin/ai-analyst') && <AIAnalystWidget />}
+        {hasAIAccess && (
+          <>
+            <AICoachMark
+              enabled={hasAIAccess}
+              isWidgetOpen={isAiWidgetOpen}
+              anchorRef={askAiButtonRef}
+              userIdentifier={coachMarkUserKey}
+              primaryColor={restaurant?.primary_color || '#059669'}
+              onTryIt={handleTryAiFromCoachMark}
+              onDismiss={() => {}}
+            />
+            <AIAnalystWidget
+              open={isAiWidgetOpen}
+              onOpenChange={handleAiOpenChange}
+              queuedPrompt={queuedAiPrompt}
+              onQueuedPromptConsumed={() => setQueuedAiPrompt(null)}
+              showFloatingTrigger={pathname.includes('/admin/analytics')}
+            />
+          </>
+        )}
       </main>
     </div>
 

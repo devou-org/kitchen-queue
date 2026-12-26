@@ -45,10 +45,29 @@ export function classifyAIError(err: unknown): {
     };
   }
 
-  if (lower.includes('gemini') || lower.includes('429') || lower.includes('503')) {
+  if (
+    lower.includes('429') ||
+    lower.includes('503') ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('unavailable') ||
+    lower.includes('high demand') ||
+    lower.includes('overloaded') ||
+    lower.includes('too many requests') ||
+    lower.includes('rate limit') ||
+    lower.includes('capacity') ||
+    lower.includes('quota')
+  ) {
     return {
       code: 'AI_PROVIDER_ERROR',
-      userMessage: 'The AI service is temporarily busy. Please try again in a moment.',
+      userMessage: 'The AI is experiencing high demand right now. Please check back in a few minutes.',
+      statusCode: 503,
+    };
+  }
+
+  if (lower.includes('gemini')) {
+    return {
+      code: 'AI_PROVIDER_ERROR',
+      userMessage: 'The AI service is temporarily unavailable. Please try again in a moment.',
       statusCode: 503,
     };
   }

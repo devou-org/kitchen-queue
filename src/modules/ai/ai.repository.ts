@@ -1,4 +1,5 @@
 import { pool } from '@/lib/db';
+import { logger } from '@/lib/logger';
 
 export interface GeminiConfig {
   id: string;
@@ -262,6 +263,7 @@ export class AIRepository {
     requestType: string;
     model: string;
     inputTokens: number;
+    cachedInputTokens?: number;
     outputTokens: number;
     totalTokens: number;
     status: 'SUCCESS' | 'ERROR' | 'REJECTED';
@@ -274,6 +276,7 @@ export class AIRepository {
       requestType,
       model,
       inputTokens,
+      cachedInputTokens = 0,
       outputTokens,
       totalTokens,
       status,
@@ -281,6 +284,22 @@ export class AIRepository {
       errorMessage,
       responseTimeMs
     } = params;
+
+    const uncachedInputTokens = Math.max(0, inputTokens - cachedInputTokens);
+    const cacheHitPct = inputTokens > 0 ? Math.round((cachedInputTokens / inputTokens) * 1000) / 10 : 0;
+    logger.info('ai usage', {
+      restaurantId: restaurantId || null,
+      requestType,
+      model,
+      inputTokens,
+      cachedInputTokens,
+      uncachedInputTokens,
+      cacheHitPct,
+      outputTokens,
+      totalTokens,
+      status,
+      durationMs: responseTimeMs ?? 0,
+    });
 
     const client = await pool.connect();
     try {
@@ -354,17 +373,22 @@ export class AIRepository {
         );
       }
 
-      // 3. Keep gemini_daily_usage tokens in sync with actual total tokens logged today
+      // 3. Keep gemini_daily_usage request_count & tokens in sync with actual usage logged today
       const todayStr = new Date().toISOString().split('T')[0];
       await client.query(
-        `UPDATE gemini_daily_usage
-         SET input_tokens = (
-           SELECT COALESCE(SUM(total_tokens), 0)::bigint
-           FROM gemini_usage
-           WHERE created_at >= CURRENT_DATE
-         ),
-         updated_at = CURRENT_TIMESTAMP
-         WHERE usage_date = $1`,
+        `INSERT INTO gemini_daily_usage (usage_date, request_count, input_tokens, is_enabled)
+         SELECT
+           $1::date,
+           COUNT(*)::int,
+           COALESCE(SUM(total_tokens), 0)::bigint,
+           true
+         FROM gemini_usage
+         WHERE created_at >= CURRENT_DATE
+         ON CONFLICT (usage_date)
+         DO UPDATE SET
+           request_count = EXCLUDED.request_count,
+           input_tokens = EXCLUDED.input_tokens,
+           updated_at = CURRENT_TIMESTAMP`,
         [todayStr]
       );
 
@@ -385,22 +409,34 @@ export class AIRepository {
 
     const config = await this.getGlobalConfig();
 
-    const dailyRes = await pool.query(
-      `SELECT * FROM gemini_daily_usage WHERE usage_date = $1 LIMIT 1`,
-      [todayStr]
-    );
+    const [dailyRes, todayTotalsRes] = await Promise.all([
+      pool.query(
+        `SELECT * FROM gemini_daily_usage WHERE usage_date = $1 LIMIT 1`,
+        [todayStr]
+      ),
+      pool.query(
+        `SELECT
+           COUNT(*)::int AS request_count,
+           COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens
+         FROM gemini_usage
+         WHERE created_at >= CURRENT_DATE`
+      ),
+    ]);
+
+    const liveRequests = Number(todayTotalsRes.rows[0]?.request_count ?? 0);
+    const liveTokens = Number(todayTotalsRes.rows[0]?.total_tokens ?? 0);
 
     const dailyUsage = dailyRes.rows.length > 0 ? {
       usage_date: todayStr,
-      request_count: parseInt(dailyRes.rows[0].request_count, 10),
-      input_tokens: parseInt(dailyRes.rows[0].input_tokens, 10),
+      request_count: Math.max(parseInt(dailyRes.rows[0].request_count, 10) || 0, liveRequests),
+      input_tokens: Math.max(parseInt(dailyRes.rows[0].input_tokens, 10) || 0, liveTokens),
       is_enabled: dailyRes.rows[0].is_enabled,
       disabled_reason: dailyRes.rows[0].disabled_reason,
       disabled_at: dailyRes.rows[0].disabled_at
     } : {
       usage_date: todayStr,
-      request_count: 0,
-      input_tokens: 0,
+      request_count: liveRequests,
+      input_tokens: liveTokens,
       is_enabled: config.is_enabled,
       disabled_reason: null,
       disabled_at: null
