@@ -1,4 +1,5 @@
 import { ToolLoopAgent, stepCountIs, type ModelMessage } from 'ai';
+import { logger } from '@/lib/logger';
 import { getAIModel } from './model';
 import { buildAuthorizedAnalystTools } from './tools/analyst-tools';
 import type { RestaurantAccessProfile } from './security/ai-access-control.service';
@@ -14,6 +15,7 @@ export interface CreateAnalystAgentParams {
   overrideModel?: string;
   onFinishUsage?: (usage: {
     inputTokens: number;
+    cachedInputTokens: number;
     outputTokens: number;
     totalTokens: number;
   }) => Promise<void> | void;
@@ -27,11 +29,12 @@ export function buildAnalystInstructions(params: {
 }): string {
   const { restaurantName, businessDate, currency = 'INR', timezone = 'Asia/Kolkata' } = params;
   return [
-    `You are Qdine AI Business Analyst for "${restaurantName}".`,
-    `Today's business date is ${businessDate} (${timezone}). Currency: ${currency}.`,
-    `Use the available tools to answer questions accurately with real restaurant data. Never invent numbers.`,
+    `You are Qdine AI Business Analyst.`,
+    `Use the available tools to answer questions accurately with real restaurant data. Never invent numbers or guess today's date.`,
+    `ACCESS & TOOL AVAILABILITY: If no tool is available for the requested data or action, or if the user's permissions/plan do not allow it, clearly reply: "I'm not able to access or perform that with your current permissions or available tools." Never guess or fabricate a response.`,
     `When a user asks about sales, trends, top/bottom items, inventory, orders, kitchen timing, finance, or tables, call the relevant tool(s) immediately without preamble text.`,
     `The UI automatically renders interactive charts, KPI cards, and data tables from your tool outputs—keep your written summary concise, structured with clean Markdown, and actionable.`,
+    `When a tool reports no data or no sales for a date range, tell the user clearly and do NOT retry with different dates unless the user asks for another period.`,
     `For mutating actions (creating/updating/deleting products, categories, ingredient stock, recipes, suppliers, restaurant settings, or expenses), call the tool; the user will be prompted to approve or deny it.`,
     `SETTINGS BOUNDARY: You can read and update restaurant branding, profile & contact, menu/bill display, and operating hours via \`getRestaurantSettings\` / \`updateRestaurantSettings\`, but you MUST NEVER modify or access hardware, printer, QZ Tray, print station, or KDS settings—if asked about hardware or printers, tell the user to configure them in Settings → Auto-Print & Hardware.`,
     `IMAGE & DOCUMENT DETECTION: When the user attaches an image, automatically detect what it contains rather than assuming it is always a menu:\n  - Menu / dish price list -> extract all items and call \`createProduct\` (or \`updateProduct\`) in bulk.\n  - Receipt / bill / invoice / expense -> extract category, amount, tax, payment method, date, and description, and call \`createExpense\` (bulk \`items\` if multiple).\n  - Stock sheet / inventory list / supplier card / wastage note -> call \`updateIngredientStock\`, \`createIngredient\`, \`createSupplier\`, or \`recordWastage\` in bulk.\n  - Recipe / prep sheet -> call \`createRecipe\`.\n  - Otherwise, answer the user's question directly using the image and store data.`,
@@ -39,6 +42,7 @@ export function buildAnalystInstructions(params: {
     `DISPLAY RULE: Never show raw database IDs/UUIDs to the user in your text or as the main field in tool calls. Always include human-readable names and key details (product \`name\`/\`target_name\`, \`category\`, \`price\`; category \`name\`; ingredient \`name\`, \`unit\`; expense \`category\`, \`amount\`, \`transaction_date\`, \`description\`). Only include \`id\` alongside \`name\` when disambiguating duplicate entries with the exact same name.`,
     `Once a mutating tool returns status 'EXECUTED' or 'FAILED', do NOT call it again for the same entries—briefly confirm the completed result to the user.`,
     `When a tool execution is denied by the user, do not retry it automatically; acknowledge the cancellation.`,
+    `Current context — Restaurant: "${restaurantName}". Today's business date: ${businessDate} (${timezone}). Currency: ${currency}.`,
   ].join('\n');
 }
 
@@ -144,6 +148,9 @@ export function createAnalystAgent(params: CreateAnalystAgentParams) {
     profile: params.profile,
   });
 
+  const allToolNames = Object.keys(tools);
+  const activeToolsByStep = new Map<number, string[]>();
+
   const agent = new ToolLoopAgent({
     model,
     instructions: buildAnalystInstructions({
@@ -155,15 +162,83 @@ export function createAnalystAgent(params: CreateAnalystAgentParams) {
     tools,
     toolApproval,
     stopWhen: stepCountIs(8),
-    prepareStep: ({ messages }) => ({
-      messages: normalizeModelMessagesForGemini(messages),
-    }),
-    onFinish: async ({ totalUsage }) => {
+    prepareStep: ({ messages, stepNumber }) => {
+      activeToolsByStep.set(stepNumber, allToolNames);
+      return {
+        messages: normalizeModelMessagesForGemini(messages),
+      };
+    },
+    onStepFinish: (step) => {
+      const inputTokens = step.usage?.inputTokens ?? 0;
+      const meta = step.providerMetadata?.google as
+        | { usageMetadata?: { cachedContentTokenCount?: number } }
+        | undefined;
+      const cachedInputTokens =
+        step.usage?.inputTokenDetails?.cacheReadTokens ??
+        Number(meta?.usageMetadata?.cachedContentTokenCount ?? 0);
+      const uncachedInputTokens = Math.max(0, inputTokens - cachedInputTokens);
+      const outputTokens = step.usage?.outputTokens ?? 0;
+
+      const sentToolNames = activeToolsByStep.get(step.stepNumber) ?? allToolNames;
+      const resultByCallId = new Map<
+        string,
+        { chars: number; bytes: number; preview: string }
+      >();
+      for (const tr of step.toolResults ?? []) {
+        const raw = 'output' in tr ? tr.output : undefined;
+        let serialized = '';
+        try {
+          serialized = raw === undefined ? '' : JSON.stringify(raw);
+        } catch {
+          serialized = String(raw);
+        }
+        resultByCallId.set(tr.toolCallId, {
+          chars: serialized.length,
+          bytes: Buffer.byteLength(serialized, 'utf8'),
+          preview: serialized.length > 500 ? `${serialized.slice(0, 500)}…` : serialized,
+        });
+      }
+
+      const toolsCalled = (step.toolCalls ?? []).map((tc) => {
+        const resInfo = resultByCallId.get(tc.toolCallId);
+        return {
+          toolName: tc.toolName,
+          args: tc.input,
+          resultChars: resInfo?.chars ?? 0,
+          resultBytes: resInfo?.bytes ?? 0,
+          resultPreview: resInfo?.preview ?? '',
+        };
+      });
+
+      logger.info('ai step', {
+        restaurantId: params.restaurantId,
+        model: modelId,
+        stepNumber: step.stepNumber,
+        inputTokens,
+        cachedInputTokens,
+        uncachedInputTokens,
+        outputTokens,
+        toolsSentCount: sentToolNames.length,
+        toolsSentNames: sentToolNames,
+        toolsCalled,
+      });
+    },
+    onFinish: async ({ totalUsage, steps }) => {
       if (params.onFinishUsage) {
         const inputTokens = totalUsage?.inputTokens ?? 0;
         const outputTokens = totalUsage?.outputTokens ?? 0;
         const totalTokens = totalUsage?.totalTokens ?? inputTokens + outputTokens;
-        await params.onFinishUsage({ inputTokens, outputTokens, totalTokens });
+        const cachedFromSteps = Array.isArray(steps)
+          ? steps.reduce((sum, s) => {
+              const meta = s.providerMetadata?.google as
+                | { usageMetadata?: { cachedContentTokenCount?: number } }
+                | undefined;
+              return sum + Number(meta?.usageMetadata?.cachedContentTokenCount ?? 0);
+            }, 0)
+          : 0;
+        const cachedInputTokens =
+          totalUsage?.inputTokenDetails?.cacheReadTokens ?? cachedFromSteps;
+        await params.onFinishUsage({ inputTokens, cachedInputTokens, outputTokens, totalTokens });
       }
     },
   });

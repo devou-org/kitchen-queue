@@ -1,4 +1,5 @@
 import { pool } from '@/lib/db';
+import { logger } from '@/lib/logger';
 
 export interface GeminiConfig {
   id: string;
@@ -262,6 +263,7 @@ export class AIRepository {
     requestType: string;
     model: string;
     inputTokens: number;
+    cachedInputTokens?: number;
     outputTokens: number;
     totalTokens: number;
     status: 'SUCCESS' | 'ERROR' | 'REJECTED';
@@ -274,6 +276,7 @@ export class AIRepository {
       requestType,
       model,
       inputTokens,
+      cachedInputTokens = 0,
       outputTokens,
       totalTokens,
       status,
@@ -281,6 +284,22 @@ export class AIRepository {
       errorMessage,
       responseTimeMs
     } = params;
+
+    const uncachedInputTokens = Math.max(0, inputTokens - cachedInputTokens);
+    const cacheHitPct = inputTokens > 0 ? Math.round((cachedInputTokens / inputTokens) * 1000) / 10 : 0;
+    logger.info('ai usage', {
+      restaurantId: restaurantId || null,
+      requestType,
+      model,
+      inputTokens,
+      cachedInputTokens,
+      uncachedInputTokens,
+      cacheHitPct,
+      outputTokens,
+      totalTokens,
+      status,
+      durationMs: responseTimeMs ?? 0,
+    });
 
     const client = await pool.connect();
     try {

@@ -74,9 +74,48 @@ export const MUTATING_TOOL_NAMES = new Set([
 ]);
 
 const dateRangeSchema = z.object({
-  date_from: z.string().optional().describe('Start date in YYYY-MM-DD format'),
-  date_to: z.string().optional().describe('End date in YYYY-MM-DD format'),
+  date_from: z
+    .string()
+    .optional()
+    .describe('Start date in YYYY-MM-DD format. Defaults to 30 days ago if omitted.'),
+  date_to: z
+    .string()
+    .optional()
+    .describe('End date in YYYY-MM-DD format. Defaults to today if omitted.'),
 });
+
+function shiftYmd(ymd: string, deltaDays: number): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().split('T')[0];
+}
+
+async function resolveDateRange(
+  restaurantId: string,
+  args: { date_from?: string; date_to?: string }
+): Promise<{ date_from: string; date_to: string }> {
+  if (args.date_from && args.date_to) {
+    return { date_from: args.date_from, date_to: args.date_to };
+  }
+  const { currentBusinessDate } = await getRestaurantContext(restaurantId);
+  const date_to = args.date_to || currentBusinessDate;
+  const date_from = args.date_from || shiftYmd(date_to, -29);
+  return { date_from, date_to };
+}
+
+function withEmptyPeriodMessage<T extends Record<string, unknown>>(
+  result: T,
+  dateFrom: string,
+  dateTo: string,
+  isEmpty: boolean,
+  noun = 'sales'
+): T & { message?: string } {
+  if (!isEmpty) return result;
+  return {
+    ...result,
+    message: `No ${noun} between ${dateFrom} and ${dateTo}. Do not retry unless the user asks for another period.`,
+  };
+}
 
 const productCreateItemSchema = z.object({
   name: z.string().min(1),
@@ -185,63 +224,115 @@ export function buildAuthorizedAnalystTools(params: {
     // ── Sales & Analytics ───────────────────────────────────────────────────
     getSalesSummary: tool({
       description:
-        'Returns gross & paid revenue, order counts, subtotal, GST, AOV, cancellation rate, and payment method breakdown.',
+        'Returns gross & paid revenue, order counts, subtotal, GST, AOV, cancellation rate, and payment method breakdown. Defaults to the last 30 days if date_from/date_to are omitted.',
       inputSchema: dateRangeSchema,
-      execute: async (args) => getSalesSummary(restaurantId, args),
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getSalesSummary(restaurantId, range);
+        const isEmpty = Number((res as { total_orders?: number })?.total_orders ?? 0) === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty);
+      },
     }),
 
     getSalesTrend: tool({
-      description: 'Returns daily, weekly, or monthly sales trend, order counts, and revenue breakdown.',
+      description:
+        'Returns daily, weekly, or monthly sales trend, order counts, and revenue breakdown. Defaults to the last 30 days if date_from/date_to are omitted.',
       inputSchema: z.object({
         period: z.enum(['daily', 'weekly', 'monthly']).optional().default('daily'),
-        date_from: z.string().optional().describe('YYYY-MM-DD start date'),
-        date_to: z.string().optional().describe('YYYY-MM-DD end date'),
+        date_from: z.string().optional().describe('YYYY-MM-DD start date (defaults to 30 days ago)'),
+        date_to: z.string().optional().describe('YYYY-MM-DD end date (defaults to today)'),
       }),
-      execute: async (args) => getSalesTrend(restaurantId, args),
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getSalesTrend(restaurantId, { ...args, ...range });
+        const points = (res as { trend?: unknown[]; data?: unknown[] })?.trend ?? (res as { data?: unknown[] })?.data;
+        const isEmpty = Array.isArray(points) && points.length === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty);
+      },
     }),
 
     getHourlySales: tool({
-      description: 'Returns hourly sales and order counts (0-23) for peak rush hour analysis.',
+      description:
+        'Returns hourly sales and order counts (0-23) for peak rush hour analysis. Defaults to the last 30 days if date_from/date_to are omitted.',
       inputSchema: dateRangeSchema,
-      execute: async (args) => getHourlySales(restaurantId, args),
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getHourlySales(restaurantId, range);
+        const hours = (res as { hourly?: unknown[] })?.hourly;
+        const isEmpty = Array.isArray(hours) && hours.length === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty);
+      },
     }),
 
     getTopProducts: tool({
-      description: 'Returns highest performing products by quantity sold and revenue.',
+      description:
+        'Returns highest performing products by quantity sold and revenue. Defaults to the last 30 days if date_from/date_to are omitted.',
       inputSchema: z.object({
-        date_from: z.string().optional(),
-        date_to: z.string().optional(),
+        date_from: z.string().optional().describe('Start date YYYY-MM-DD (defaults to 30 days ago)'),
+        date_to: z.string().optional().describe('End date YYYY-MM-DD (defaults to today)'),
         limit: z.number().int().min(1).max(50).optional().default(10),
       }),
-      execute: async (args) => getTopProducts(restaurantId, args),
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getTopProducts(restaurantId, { ...args, ...range });
+        const items = (res as { items?: unknown[]; products?: unknown[] })?.items ?? (res as { products?: unknown[] })?.products;
+        const isEmpty = Array.isArray(items) && items.length === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty);
+      },
     }),
 
     getBottomProducts: tool({
-      description: 'Returns lowest performing menu items or zero-sales items.',
+      description:
+        'Returns lowest performing menu items or zero-sales items. Defaults to the last 30 days if date_from/date_to are omitted.',
       inputSchema: z.object({
-        date_from: z.string().optional(),
-        date_to: z.string().optional(),
+        date_from: z.string().optional().describe('Start date YYYY-MM-DD (defaults to 30 days ago)'),
+        date_to: z.string().optional().describe('End date YYYY-MM-DD (defaults to today)'),
         limit: z.number().int().min(1).max(50).optional().default(10),
       }),
-      execute: async (args) => getBottomProducts(restaurantId, args),
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getBottomProducts(restaurantId, { ...args, ...range });
+        const items = (res as { items?: unknown[]; products?: unknown[] })?.items ?? (res as { products?: unknown[] })?.products;
+        const isEmpty = Array.isArray(items) && items.length === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty);
+      },
     }),
 
     getCategoryPerformance: tool({
-      description: 'Returns sales breakdown by menu section/category.',
+      description:
+        'Returns sales breakdown by menu section/category. Defaults to the last 30 days if date_from/date_to are omitted.',
       inputSchema: dateRangeSchema,
-      execute: async (args) => getCategoryPerformance(restaurantId, args),
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getCategoryPerformance(restaurantId, range);
+        const cats = (res as { categories?: unknown[] })?.categories;
+        const isEmpty = Array.isArray(cats) && cats.length === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty);
+      },
     }),
 
     getAverageOrderValue: tool({
-      description: 'Returns Average Order Value (AOV) and revenue over a date range.',
+      description:
+        'Returns Average Order Value (AOV) and revenue over a date range. Defaults to the last 30 days if date_from/date_to are omitted.',
       inputSchema: dateRangeSchema,
-      execute: async (args) => getAverageOrderValue(restaurantId, args),
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getAverageOrderValue(restaurantId, range);
+        const isEmpty = Number((res as { total_orders?: number })?.total_orders ?? 0) === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty);
+      },
     }),
 
     getCancellationRate: tool({
-      description: 'Returns cancellation stats, cancelled order count, percentage, and revenue lost.',
+      description:
+        'Returns cancellation stats, cancelled order count, percentage, and revenue lost. Defaults to the last 30 days if date_from/date_to are omitted.',
       inputSchema: dateRangeSchema,
-      execute: async (args) => getCancellationRate(restaurantId, args),
+      execute: async (args) => {
+        const range = await resolveDateRange(restaurantId, args);
+        const res = await getCancellationRate(restaurantId, range);
+        const isEmpty = Number((res as { total_orders?: number })?.total_orders ?? 0) === 0;
+        return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty, 'orders');
+      },
     }),
 
     comparePeriods: tool({
@@ -1099,6 +1190,8 @@ export function buildAuthorizedAnalystTools(params: {
             contact_person: s.contact_person || '',
             phone: s.phone || '',
             email: s.email || '',
+            total_purchases: Number(s.total_purchases || 0),
+            products_count: Number(s.products_count || 0),
             outstanding_balance: Number(s.outstanding_balance || 0),
           })),
         };

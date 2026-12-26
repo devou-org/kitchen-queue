@@ -796,7 +796,33 @@ export function AIAnalystWidget({
                   gap: '10px',
                 }}
               >
-                <span>{uploadError || error?.message || 'Something went wrong. Please try again.'}</span>
+                <span>
+                  {(() => {
+                    const raw = uploadError || error?.message || '';
+                    if (!raw) return 'Something went wrong. Please try again.';
+                    let msg = raw;
+                    if (raw.trim().startsWith('{')) {
+                      try {
+                        const parsed = JSON.parse(raw) as { error?: string; message?: string };
+                        msg = parsed.error || parsed.message || raw;
+                      } catch {
+                        // keep raw string
+                      }
+                    }
+                    const lower = msg.toLowerCase();
+                    if (
+                      lower.includes('429') ||
+                      lower.includes('503') ||
+                      lower.includes('resource_exhausted') ||
+                      lower.includes('high demand') ||
+                      lower.includes('overloaded') ||
+                      lower.includes('unavailable')
+                    ) {
+                      return 'The AI is experiencing high demand right now. Please check back in a few minutes.';
+                    }
+                    return msg;
+                  })()}
+                </span>
                 <button
                   type="button"
                   onClick={() => {

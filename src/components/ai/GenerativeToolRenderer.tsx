@@ -795,15 +795,20 @@ export function GenerativeToolRenderer({
 
   // Finance P&L & Transactions
   if (toolName === 'getFinanceSummary') {
+    const totalRevenue = out.totalRevenue ?? out.total_revenue ?? out.revenue;
+    const totalExpenses = out.totalExpenses ?? out.total_expenses ?? out.expenses;
+    const netProfit = out.netProfit ?? out.net_profit;
+    const profitMargin = out.profitMarginPercent ?? out.profit_margin ?? out.margin ?? 0;
+
     return (
       <KPIGrid
         title="Financial P&L Summary"
         icon={<DollarSign size={14} color={primaryColor} />}
         items={[
-          { label: 'Total Revenue', value: fmtCurrency(out.total_revenue ?? out.revenue), accent: primaryColor },
-          { label: 'Total Expenses', value: fmtCurrency(out.total_expenses ?? out.expenses), accent: '#DC2626' },
-          { label: 'Net Profit', value: fmtCurrency(out.net_profit), accent: Number(out.net_profit ?? 0) >= 0 ? primaryColor : '#DC2626' },
-          { label: 'Profit Margin', value: `${Number(out.profit_margin ?? out.margin ?? 0).toFixed(1)}%` },
+          { label: 'Total Revenue', value: fmtCurrency(totalRevenue), accent: primaryColor },
+          { label: 'Total Expenses', value: fmtCurrency(totalExpenses), accent: '#DC2626' },
+          { label: 'Net Profit', value: fmtCurrency(netProfit), accent: Number(netProfit ?? 0) >= 0 ? primaryColor : '#DC2626' },
+          { label: 'Profit Margin', value: `${Number(profitMargin).toFixed(1)}%` },
         ]}
       />
     );

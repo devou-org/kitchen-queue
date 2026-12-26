@@ -105,13 +105,14 @@ async function _POST(request: NextRequest) {
       timezone: context.rest.timezone || 'Asia/Kolkata',
       profile,
       overrideModel: globalConfig.model,
-      onFinishUsage: async ({ inputTokens, outputTokens, totalTokens }) => {
+      onFinishUsage: async ({ inputTokens, cachedInputTokens, outputTokens, totalTokens }) => {
         try {
           await AIRepository.logRequestUsage({
             restaurantId: auth.restaurantId,
             requestType: ANALYST_REQUEST_TYPE,
             model: modelId,
             inputTokens,
+            cachedInputTokens,
             outputTokens,
             totalTokens,
             status: 'SUCCESS',
@@ -127,6 +128,11 @@ async function _POST(request: NextRequest) {
       agent,
       uiMessages: messages,
       abortSignal: request.signal,
+      onError: (err) => {
+        const classified = classifyAIError(err);
+        console.error('API /api/ai/chat stream error:', err);
+        return classified.userMessage;
+      },
     });
   } catch (err: unknown) {
     const classified = classifyAIError(err);
