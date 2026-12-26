@@ -4,7 +4,7 @@ import { useRouter, usePathname, useParams } from 'next/navigation';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { authService } from '@/app/services/auth.api';
-import { ClipboardList, Wallet, UtensilsCrossed, Box, Settings, Receipt, Users, AlertTriangle, Sparkles, Bot, LayoutGrid, Boxes, Store, BarChart3, LogOut, PanelLeftClose, PanelLeftOpen, Gift, Landmark } from 'lucide-react';
+import { ClipboardList, Wallet, UtensilsCrossed, Box, Settings, Receipt, Users, AlertTriangle, Sparkles, WandSparkles, Bot, LayoutGrid, Boxes, Store, BarChart3, LogOut, PanelLeftClose, PanelLeftOpen, Gift, Landmark } from 'lucide-react';
 
 import { useRestaurant } from '@/hooks/useRestaurant';
 import { ServiceToggle } from '@/components/ServiceToggle';
@@ -585,9 +585,8 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
               }}
             >
               <span style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
-                <Sparkles
+                <WandSparkles
                   size={16}
-                  fill={restaurant?.primary_color || '#059669'}
                   color={restaurant?.primary_color || '#059669'}
                   style={{ flexShrink: 0 }}
                 />
