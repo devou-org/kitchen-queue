@@ -29,6 +29,7 @@ import { AICreditProgressBar, AICreditData } from './AICreditProgressBar';
 import { GenerativeToolRenderer } from './GenerativeToolRenderer';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { StepTimeline } from './StepTimeline';
+import { VoiceInputButton } from './VoiceInputButton';
 
 const QDINE_LOGO_URL = 'https://ik.imagekit.io/j2q8x5lu0/qdine/qdine-logo-rotated.png';
 
@@ -118,6 +119,7 @@ export function AIAnalystWidget({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [attachedImage, setAttachedImage] = useState<AttachedImage | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [isVoiceListening, setIsVoiceListening] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -949,7 +951,9 @@ export function AIAnalystWidget({
                   value={inputMessage}
                   onChange={(e) => setInputMessage(e.target.value)}
                   placeholder={
-                    attachedImage
+                    isVoiceListening
+                      ? 'Listening (English)...'
+                      : attachedImage
                       ? 'Add instructions (or press Send to auto-detect)...'
                       : 'Ask Qdine AI...'
                   }
@@ -1019,49 +1023,68 @@ export function AIAnalystWidget({
                     </span>
                   </div>
 
-                  {isLoading ? (
-                    <button
-                      type="button"
-                      onClick={() => stop()}
-                      style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: '50%',
-                        border: 'none',
-                        background: '#FEE2E2',
-                        color: '#DC2626',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <VoiceInputButton
+                      baseText={inputMessage}
+                      onTranscriptChange={(nextText) => {
+                        setUploadError(null);
+                        setInputMessage(nextText);
                       }}
-                      title="Stop generating"
-                      aria-label="Stop generating"
-                    >
-                      <Square size={12} fill="#DC2626" />
-                    </button>
-                  ) : (
-                    <button
-                      type="submit"
-                      disabled={!canSend}
-                      style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: '50%',
-                        border: 'none',
-                        background: !canSend ? '#CBD5E1' : primaryColor,
-                        color: '#FFFFFF',
-                        cursor: !canSend ? 'not-allowed' : 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        transition: 'background 0.15s ease',
+                      onError={(msg) => setUploadError(msg)}
+                      onListeningChange={(listening) => {
+                        setIsVoiceListening(listening);
+                        if (!listening) {
+                          setTimeout(() => inputRef.current?.focus(), 0);
+                        }
                       }}
-                      aria-label="Send message"
-                    >
-                      <ArrowUp size={15} />
-                    </button>
-                  )}
+                      disabled={isLoading || !isOpen}
+                      lang="en-IN"
+                    />
+
+                    {isLoading ? (
+                      <button
+                        type="button"
+                        onClick={() => stop()}
+                        style={{
+                          width: '32px',
+                          height: '32px',
+                          borderRadius: '50%',
+                          border: 'none',
+                          background: '#FEE2E2',
+                          color: '#DC2626',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                        title="Stop generating"
+                        aria-label="Stop generating"
+                      >
+                        <Square size={12} fill="#DC2626" />
+                      </button>
+                    ) : (
+                      <button
+                        type="submit"
+                        disabled={!canSend}
+                        style={{
+                          width: '32px',
+                          height: '32px',
+                          borderRadius: '50%',
+                          border: 'none',
+                          background: !canSend ? '#CBD5E1' : primaryColor,
+                          color: '#FFFFFF',
+                          cursor: !canSend ? 'not-allowed' : 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          transition: 'background 0.15s ease',
+                        }}
+                        aria-label="Send message"
+                      >
+                        <ArrowUp size={15} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </form>
             )}
