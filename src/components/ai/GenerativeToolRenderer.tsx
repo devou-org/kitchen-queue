@@ -808,8 +808,8 @@ export function GenerativeToolRenderer({
         icon={<AlertTriangle size={14} color="#DC2626" />}
         items={[
           { label: 'Cancelled Orders', value: String(out.cancelled_orders ?? out.cancelled_count ?? 0), accent: '#DC2626' },
-          { label: 'Cancellation Rate', value: `${Number(out.cancellation_rate ?? 0).toFixed(1)}%` },
-          { label: 'Revenue Lost', value: fmtCurrency(out.revenue_lost ?? out.cancelled_revenue ?? 0), accent: '#DC2626' },
+          { label: 'Cancellation Rate', value: `${Number(out.cancellation_rate_percent ?? out.cancellation_rate ?? 0).toFixed(1)}%` },
+          { label: 'Revenue Lost', value: fmtCurrency(out.lost_revenue ?? out.revenue_lost ?? out.cancelled_revenue ?? 0), accent: '#DC2626' },
         ]}
       />
     );
@@ -849,15 +849,30 @@ export function GenerativeToolRenderer({
 
   // Kitchen & Order Timing
   if (toolName === 'getOrderAndKitchenTimingAnalytics') {
+    const lifecycle = (out.lifecycle_durations as Record<string, { avg?: string }> | undefined) || {};
+    const onTimeDelayed = (out.on_time_vs_delayed as Record<string, unknown> | undefined) || {};
+    const prepVal =
+      lifecycle.kitchen_prep_duration?.avg ??
+      (out.avg_prep_minutes !== undefined || out.average_prep_time_minutes !== undefined
+        ? `${Number(out.avg_prep_minutes ?? out.average_prep_time_minutes ?? 0).toFixed(1)} min`
+        : '00:00');
+    const waitVal =
+      lifecycle.customer_waiting_time?.avg ??
+      (out.avg_wait_minutes !== undefined || out.average_wait_time_minutes !== undefined
+        ? `${Number(out.avg_wait_minutes ?? out.average_wait_time_minutes ?? 0).toFixed(1)} min`
+        : '00:00');
+    const onTimePct = onTimeDelayed.on_time_pct ?? out.on_time_percentage ?? out.on_time_rate ?? 0;
+    const delayedOrders = onTimeDelayed.delayed_count ?? out.delayed_orders ?? 0;
+
     return (
       <KPIGrid
         title="Kitchen & Order Timing"
         icon={<Clock size={14} color="#3B82F6" />}
         items={[
-          { label: 'Avg Prep Time', value: `${Number(out.avg_prep_minutes ?? out.average_prep_time_minutes ?? 0).toFixed(1)} min`, accent: '#3B82F6' },
-          { label: 'Avg Wait Time', value: `${Number(out.avg_wait_minutes ?? out.average_wait_time_minutes ?? 0).toFixed(1)} min` },
-          { label: 'On-Time Rate', value: `${Number(out.on_time_percentage ?? out.on_time_rate ?? 0).toFixed(1)}%`, accent: primaryColor },
-          { label: 'Delayed Orders', value: String(out.delayed_orders ?? 0), accent: '#D97706' },
+          { label: 'Avg Prep Time', value: String(prepVal), accent: '#3B82F6' },
+          { label: 'Avg Wait Time', value: String(waitVal) },
+          { label: 'On-Time Rate', value: `${Number(onTimePct).toFixed(1)}%`, accent: primaryColor },
+          { label: 'Delayed Orders', value: String(delayedOrders), accent: '#D97706' },
         ]}
       />
     );
@@ -922,7 +937,7 @@ export function GenerativeToolRenderer({
         icon={<Utensils size={14} color={primaryColor} />}
         items={[
           { label: 'Occupied', value: String(out.occupied_tables ?? out.occupied ?? 0), accent: '#D97706' },
-          { label: 'Vacant', value: String(out.vacant_tables ?? out.vacant ?? 0), accent: primaryColor },
+          { label: 'Vacant', value: String(out.available_tables ?? out.vacant_tables ?? out.vacant ?? 0), accent: primaryColor },
           { label: 'Total Tables', value: String(out.total_tables ?? out.total ?? 0) },
           { label: 'Occupancy', value: `${Number(out.occupancy_rate ?? 0).toFixed(1)}%` },
         ]}
