@@ -86,11 +86,13 @@ async function _POST(request: NextRequest) {
       primary_color: restaurant.primary_color || '#059669',
       timezone: restaurant.timezone || 'Asia/Kolkata',
       bill_footer_message: restaurant.bill_footer_message || undefined,
+      bill_header_display: (restaurant.bill_header_display as 'BOTH' | 'NAME' | 'LOGO') || 'BOTH',
     };
 
     const billData: BillPrintData = {
       restaurantName: restaurantInfo.name,
       logoUrl: restaurantInfo.logo_url,
+      billHeaderDisplay: (restaurant.bill_header_display as 'BOTH' | 'NAME' | 'LOGO') || 'BOTH',
       footerMessage: restaurantInfo.bill_footer_message,
       timezone: restaurant.timezone || 'Asia/Kolkata',
       address: restaurantInfo.address,

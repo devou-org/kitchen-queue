@@ -8,8 +8,10 @@ const withPWA = withPWAInit({
 });
 
 const nextConfig: NextConfig = {
+  outputFileTracingRoot: __dirname,
   serverExternalPackages: ['prom-client', 'winston', 'winston-loki'],
   turbopack: {
+    root: __dirname,
     resolveAlias: {
       lna: 'qz-lna',
     },

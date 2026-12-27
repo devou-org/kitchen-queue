@@ -38,6 +38,7 @@ async function _GET(request: NextRequest) {
         menu_title: restaurant.menu_title || "Today's Specials",
         menu_description: restaurant.menu_description || "Hand-curated coastal delicacies prepared with traditional recipes.",
         bill_footer_message: restaurant.bill_footer_message || null,
+        bill_header_display: restaurant.bill_header_display || 'BOTH',
         address: restaurant.address,
         phone: restaurant.phone,
         timezone: restaurant.timezone,

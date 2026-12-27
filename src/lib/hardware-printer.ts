@@ -1516,9 +1516,10 @@ async function executePrintUnifiedBill(options: UnifiedBillPrintOptions): Promis
     } catch { }
   }
 
-  // Inject ESC/POS GS v 0 restaurant logo at the top of the bill if logoUrl is available
+  // Inject ESC/POS GS v 0 restaurant logo at the top of the bill if logoUrl is available and header display allows it
   const billLogoUrl = billData?.logoUrl || orderData?.logo_url || orderData?.restaurant_logo;
-  if (rawBytes && billLogoUrl && !forceBrowser) {
+  const allowBillLogo = billData?.billHeaderDisplay !== 'NAME';
+  if (rawBytes && billLogoUrl && allowBillLogo && !forceBrowser) {
     try {
       const logoBytes = await imageUrlToEscposRaster(billLogoUrl);
       if (logoBytes && logoBytes.length > 0) {

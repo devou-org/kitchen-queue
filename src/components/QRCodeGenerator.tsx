@@ -10,6 +10,7 @@ interface QRCodeGeneratorProps {
   description?: string;
   primaryColor?: string;
   hideCardWrapper?: boolean;
+  compact?: boolean;
 }
 
 export function QRCodeGenerator({ 
@@ -17,7 +18,8 @@ export function QRCodeGenerator({
   title, 
   description, 
   primaryColor = '#0f172a',
-  hideCardWrapper = false
+  hideCardWrapper = false,
+  compact = false
 }: QRCodeGeneratorProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [generateKey, setGenerateKey] = useState(0); // Used to force re-render if needed
@@ -128,6 +130,54 @@ export function QRCodeGenerator({
       </div>
     </>
   );
+
+  if (compact) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', padding: '12px', backgroundColor: '#f8fafc', borderRadius: '10px', border: '1px solid #e2e8f0', flexWrap: 'wrap' }}>
+        <div style={{ padding: '8px', background: 'white', borderRadius: '8px', border: '1px solid #e2e8f0', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <QRCodeCanvas
+            key={generateKey}
+            id="qr-code-canvas"
+            value={url}
+            size={256}
+            level="H"
+            fgColor={primaryColor}
+            style={{ width: '88px', height: '88px' }}
+          />
+        </div>
+        <div style={{ flex: 1, minWidth: '200px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div>
+            <div style={{ fontSize: '12px', fontWeight: 700, color: '#0f172a' }}>{title}</div>
+            {description && <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>{description}</div>}
+          </div>
+          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              type="text"
+              readOnly
+              value={url}
+              style={{ flex: 1, minWidth: '140px', padding: '7px 10px', border: '1px solid #cbd5e1', borderRadius: '6px', color: '#0f172a', fontSize: '12px', backgroundColor: 'white' }}
+            />
+            <button
+              type="button"
+              onClick={handleCopyUrl}
+              title="Copy URL"
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '7px 10px', background: 'white', border: '1px solid #cbd5e1', borderRadius: '6px', color: '#475569', cursor: 'pointer' }}
+            >
+              <Copy size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={handleDownload}
+              style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '7px 12px', background: primaryColor, border: 'none', borderRadius: '6px', color: 'white', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
+            >
+              <Download size={14} />
+              Download
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (hideCardWrapper) {
     return qrInnerContent;

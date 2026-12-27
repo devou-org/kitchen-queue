@@ -445,6 +445,28 @@ export class TablesRepository {
       const targetTable = targetRes.rows[0];
       if (!targetTable) throw new Error('Table not found');
 
+      // Block unmerging if any table in the merged group currently has a running (active) order
+      const primaryTableId = targetTable.merged_into_table_id || targetTable.id;
+      const groupTablesRes = await client.query(
+        `SELECT table_number FROM restaurant_tables
+         WHERE restaurant_id = $1 AND (id = $2 OR merged_into_table_id = $2)`,
+        [restaurantId, primaryTableId]
+      );
+      const groupTableNumbers = groupTablesRes.rows.map((r) => r.table_number).filter(Boolean);
+
+      if (groupTableNumbers.length > 0) {
+        const runningOrdersRes = await client.query(
+          `SELECT COUNT(*)::int as count FROM orders
+           WHERE restaurant_id = $1
+             AND table_number = ANY($2::text[])
+             AND status NOT IN ('CLOSED', 'CANCELLED', 'EXPIRED')`,
+          [restaurantId, groupTableNumbers]
+        );
+        if (runningOrdersRes.rows[0]?.count > 0) {
+          throw new Error('Cannot unmerge tables while an active order is running. Close or cancel the order first.');
+        }
+      }
+
       let unmergedIds: string[] = [];
 
       if (targetTable.merged_into_table_id) {

@@ -10,6 +10,7 @@ async function ensureColumnExists() {
     await sql`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS service_message TEXT`;
     await sql`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS kitchen_mode VARCHAR(10) DEFAULT 'KOT'`;
     await sql`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS bill_footer_message TEXT`;
+    await sql`ALTER TABLE restaurants ADD COLUMN IF NOT EXISTS bill_header_display VARCHAR(20) DEFAULT 'BOTH'`;
   } catch (err) {
     console.error('Migration error:', err);
   }
@@ -164,6 +165,7 @@ async function _PUT(request: NextRequest) {
       menu_title, 
       menu_description,
       bill_footer_message,
+      bill_header_display,
       timezone,
       opening_time,
       closing_time,
@@ -227,6 +229,7 @@ async function _PUT(request: NextRequest) {
         menu_title = ${menu_title || null},
         menu_description = ${menu_description || null},
         bill_footer_message = ${bill_footer_message !== undefined ? (bill_footer_message ? String(bill_footer_message).trim() : null) : restaurant.bill_footer_message},
+        bill_header_display = ${bill_header_display !== undefined && ['BOTH', 'NAME', 'LOGO'].includes(String(bill_header_display).toUpperCase()) ? String(bill_header_display).toUpperCase() : (restaurant.bill_header_display || 'BOTH')},
         timezone = ${timezone || null},
         opening_time = ${opening_time || null},
         closing_time = ${closing_time || null},

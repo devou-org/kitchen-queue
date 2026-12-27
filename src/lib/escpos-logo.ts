@@ -13,19 +13,20 @@ function buildRasterCommandBytes(widthPx: number, heightPx: number, bitmap: Uint
   const yL = heightPx & 0xff;
   const yH = (heightPx >> 8) & 0xff;
 
-  // ESC a 1 (Center) + GS v 0 0 xL xH yL yH + bitmap + LF
+  // ESC a 1 (Center) + GS v 0 0 xL xH yL yH + bitmap + LF + ESC a 1 (keep center)
   const prefix = new Uint8Array([0x1b, 0x61, 0x01, 0x1d, 0x76, 0x30, 0x00, xL, xH, yL, yH]);
-  const out = new Uint8Array(prefix.length + bitmap.length + 1);
+  const suffix = new Uint8Array([0x0a, 0x1b, 0x61, 0x01]);
+  const out = new Uint8Array(prefix.length + bitmap.length + suffix.length);
   out.set(prefix, 0);
   out.set(bitmap, prefix.length);
-  out[out.length - 1] = 0x0a;
+  out.set(suffix, prefix.length + bitmap.length);
   return out;
 }
 
 export async function imageUrlToEscposRaster(
   logoUrl: string,
-  maxWidthPx = 192,
-  maxHeightPx = 96
+  maxWidthPx = 512,
+  maxHeightPx = 256
 ): Promise<Uint8Array | null> {
   if (typeof window === 'undefined' || typeof document === 'undefined' || !logoUrl) {
     return null;
@@ -70,6 +71,8 @@ export async function imageUrlToEscposRaster(
 
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, width, height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     const offsetX = Math.floor((width - rawW) / 2);
     ctx.drawImage(img, offsetX, 0, rawW, height);
 
@@ -88,7 +91,7 @@ export async function imageUrlToEscposRaster(
           const b = imgData[idx + 2];
           const a = imgData[idx + 3];
           const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-          if (a > 128 && luminance < 165) {
+          if (a > 96 && luminance < 210) {
             byteVal |= 1 << (7 - bit);
           }
         }

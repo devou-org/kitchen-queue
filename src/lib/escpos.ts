@@ -15,6 +15,8 @@ export const ESCPOS = {
   TEXT_DOUBLE_HEIGHT: Buffer.from([GS, 0x21, 0x01]),
   TEXT_DOUBLE_WIDTH: Buffer.from([GS, 0x21, 0x10]),
   TEXT_DOUBLE_SIZE: Buffer.from([GS, 0x21, 0x11]),
+  FONT_A: Buffer.from([ESC, 0x4d, 0x00]),
+  FONT_B: Buffer.from([ESC, 0x4d, 0x01]),
   FEED_LINES: (n: number) => Buffer.from([ESC, 0x64, Math.max(1, Math.min(n, 10))]),
   PAPER_CUT_FULL: Buffer.from([GS, 0x56, 0x00]),
   PAPER_CUT_PARTIAL: Buffer.from([GS, 0x56, 0x01]),
@@ -73,8 +75,9 @@ export function buildKotEscposBuffer(data: KotPrintData): Buffer {
   const addText = (text: string) => parts.push(Buffer.from(text, 'utf-8'));
   const addLine = (text: string) => addText(text + '\n');
 
-  // 1. Initialize printer
+  // 1. Initialize printer & set Font A (12x24)
   addRaw(ESCPOS.INIT);
+  addRaw(ESCPOS.FONT_A);
 
   // 2. Header
   addRaw(ESCPOS.ALIGN_CENTER);
@@ -235,6 +238,7 @@ export interface BillPrintData {
   restaurantName?: string;
   logoUrl?: string;
   logoEscposBase64?: string;
+  billHeaderDisplay?: 'BOTH' | 'NAME' | 'LOGO';
   footerMessage?: string;
   timezone?: string;
   address?: string;
@@ -290,27 +294,35 @@ export function buildBillEscposBuffer(data: BillPrintData): Buffer {
   const addText = (text: string) => parts.push(Buffer.from(text, 'utf-8'));
   const addLine = (text: string) => addText(text + '\n');
 
-  // 1. Initialize printer
+  // 1. Initialize printer & set Font A (12x24)
   addRaw(ESCPOS.INIT);
+  addRaw(ESCPOS.FONT_A);
 
   // 2. Restaurant Logo (ESC/POS GS v 0 raster) + Header (Centered)
+  const headerDisplay = data.billHeaderDisplay || 'BOTH';
+  const showLogo = headerDisplay === 'BOTH' || headerDisplay === 'LOGO';
+  const showName = headerDisplay === 'BOTH' || headerDisplay === 'NAME';
+
   addRaw(ESCPOS.ALIGN_CENTER);
-  if (data.logoEscposBase64) {
+  if (showLogo && data.logoEscposBase64) {
     try {
       const logoBuf = Buffer.from(data.logoEscposBase64, 'base64');
       if (logoBuf.length > 0) {
         addRaw(logoBuf);
         addLine('');
+        addRaw(ESCPOS.ALIGN_CENTER);
       }
     } catch {
       // Ignore invalid logo buffer
     }
   }
-  addRaw(ESCPOS.BOLD_ON);
-  addRaw(ESCPOS.TEXT_DOUBLE_SIZE);
-  addLine(data.restaurantName || 'QDINE');
-  addRaw(ESCPOS.TEXT_NORMAL);
-  addRaw(ESCPOS.BOLD_OFF);
+  if (showName) {
+    addRaw(ESCPOS.BOLD_ON);
+    addRaw(ESCPOS.TEXT_DOUBLE_SIZE);
+    addLine(data.restaurantName || 'QDINE');
+    addRaw(ESCPOS.TEXT_NORMAL);
+    addRaw(ESCPOS.BOLD_OFF);
+  }
 
   if (data.address) {
     const addrParts = data.address.split(/[\r\n]+/);
@@ -330,8 +342,15 @@ export function buildBillEscposBuffer(data: BillPrintData): Buffer {
 
   addLine('------------------------------------------');
 
-  // 3. 2x2 Order Metadata Grid (Matching BillTemplate)
-  addRaw(ESCPOS.ALIGN_LEFT);
+  // 3. 2x2 Order Metadata Grid (Centered below address)
+  addRaw(ESCPOS.ALIGN_CENTER);
+  if (data.ticketNumber !== undefined && data.ticketNumber !== null && String(data.ticketNumber).trim() !== '') {
+    const ticketPadded = `#${String(data.ticketNumber).padStart(3, '0')}`;
+    addRaw(ESCPOS.BOLD_ON);
+    addLine(padTwoCols('ORDER NO.', ticketPadded));
+    addRaw(ESCPOS.BOLD_OFF);
+    addLine('');
+  }
   const orderType = (data.orderType || (data.tableNumber ? 'Dine-in' : 'Takeaway')).replace('_', '-');
   const orderTypeDisplay = orderType.charAt(0).toUpperCase() + orderType.slice(1);
 
@@ -381,7 +400,7 @@ export function buildBillEscposBuffer(data: BillPrintData): Buffer {
     : (data.ticketNumber ? `#${String(data.ticketNumber).padStart(3, '0')}` : '-');
 
   addRaw(ESCPOS.BOLD_ON);
-  addLine(padTwoCols('CUSTOMER', 'TABLE NO.'));
+  addLine(padTwoCols('CUSTOMER', 'TABLE'));
   addRaw(ESCPOS.BOLD_OFF);
   addLine(padTwoCols(custDisplay, tableDisplay));
 
@@ -430,6 +449,9 @@ export function buildBillEscposBuffer(data: BillPrintData): Buffer {
     if (note) {
       addLine(`  * Note: ${note.trim()}`);
     }
+
+    // Blank line gap after each item (universally supported across all ESC/POS printers)
+    addLine('');
   }
 
   // 5. Totals & Tax Breakdown

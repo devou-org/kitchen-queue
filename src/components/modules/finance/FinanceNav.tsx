@@ -17,17 +17,17 @@ export function FinanceNav({ inHeader = false }: FinanceNavProps = {}) {
 
   const tabs = [
     {
-      name: 'Overview & P&L',
+      name: 'Till Reconciliation',
+      href: `${basePath}/till`,
+    },
+    {
+      name: 'Overview',
       href: `${basePath}`,
       exact: true,
     },
     {
       name: 'Petty Cash & Overheads',
       href: `${basePath}/expenses`,
-    },
-    {
-      name: 'Till Reconciliation',
-      href: `${basePath}/till`,
     },
     {
       name: 'Tax & Compliance',
