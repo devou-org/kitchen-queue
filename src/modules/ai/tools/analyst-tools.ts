@@ -1692,14 +1692,23 @@ export function buildAuthorizedAnalystTools(params: {
     }),
   };
 
-  const compactForModel = (raw: unknown): unknown => {
+  const CATALOG_LOOKUP_TOOLS = new Set([
+    'listIngredients',
+    'listRecipes',
+    'listCategories',
+    'listSuppliers',
+    'listProducts',
+  ]);
+
+  const compactForModel = (toolName: string, raw: unknown): unknown => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+    const maxItems = CATALOG_LOOKUP_TOOLS.has(toolName) ? 80 : 8;
     const obj = raw as Record<string, unknown>;
     const compacted: Record<string, unknown> = {};
     let didTruncate = false;
     for (const [k, v] of Object.entries(obj)) {
-      if (Array.isArray(v) && v.length > 8) {
-        compacted[k] = v.slice(0, 8);
+      if (Array.isArray(v) && v.length > maxItems) {
+        compacted[k] = v.slice(0, maxItems);
         compacted[`${k}_total_count`] = v.length;
         didTruncate = true;
       } else {
@@ -1707,7 +1716,7 @@ export function buildAuthorizedAnalystTools(params: {
       }
     }
     if (didTruncate) {
-      compacted.ui_note = 'Truncated arrays to 8 items for brevity; full data is rendered in the UI.';
+      compacted.ui_note = `Truncated arrays to ${maxItems} items for brevity; full data is rendered in the UI.`;
     }
     return compacted;
   };
@@ -1726,7 +1735,7 @@ export function buildAuthorizedAnalystTools(params: {
           ...definition,
           toModelOutput: ({ output }: { output: unknown }) => ({
             type: 'json' as const,
-            value: compactForModel(output) as never,
+            value: compactForModel(name, output) as never,
           }),
         };
       }
