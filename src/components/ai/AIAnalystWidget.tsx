@@ -777,6 +777,7 @@ export function AIAnalystWidget({
 
           {/* Messages / Empty Area */}
           <div
+            className="selectable-text"
             style={{
               flex: 1,
               overflowY: 'auto',
@@ -785,6 +786,8 @@ export function AIAnalystWidget({
               flexDirection: 'column',
               gap: '18px',
               background: '#FFFFFF',
+              userSelect: 'text',
+              WebkitUserSelect: 'text',
             }}
           >
             {messages.length === 0 ? (
