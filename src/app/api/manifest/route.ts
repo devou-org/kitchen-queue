@@ -63,18 +63,28 @@ async function _GET(request: NextRequest) {
     else if (isWebp) imgType = 'image/webp';
   }
 
+  const sep = logoUrl.includes('?') ? '&' : '?';
+  const icon192 = isImageKit ? `${logoUrl}${sep}tr=w-192,h-192,f-png` : logoUrl;
+  const icon512 = isImageKit ? `${logoUrl}${sep}tr=w-512,h-512,f-png` : logoUrl;
+
   const icons = [
     {
-      src: isImageKit ? `${logoUrl}?tr=w-192,h-192,f-png` : logoUrl,
+      src: icon192,
       sizes: (isSvg && !isImageKit) ? 'any' : '192x192',
       type: imgType,
-      purpose: 'any maskable'
+      purpose: 'any'
     },
     {
-      src: isImageKit ? `${logoUrl}?tr=w-512,h-512,f-png` : logoUrl,
+      src: icon512,
       sizes: (isSvg && !isImageKit) ? 'any' : '512x512',
       type: imgType,
-      purpose: 'any maskable'
+      purpose: 'any'
+    },
+    {
+      src: icon512,
+      sizes: (isSvg && !isImageKit) ? 'any' : '512x512',
+      type: imgType,
+      purpose: 'maskable'
     }
   ];
 
@@ -93,6 +103,7 @@ async function _GET(request: NextRequest) {
   }
 
   const manifest = {
+    id: startUrl,
     name: name,
     short_name: name,
     description: restaurant.menu_description || `Real-time restaurant queue management system for ${restaurant.name}.`,
@@ -104,7 +115,12 @@ async function _GET(request: NextRequest) {
     icons: icons
   };
 
-  return NextResponse.json(manifest);
+  return NextResponse.json(manifest, {
+    headers: {
+      'Content-Type': 'application/manifest+json; charset=utf-8',
+      'Cache-Control': 'no-cache, must-revalidate',
+    },
+  });
 }
 
 export const GET = withObservability('/api/manifest', _GET);
