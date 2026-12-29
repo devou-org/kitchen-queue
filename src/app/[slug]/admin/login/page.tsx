@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { authService } from '@/app/services/auth.api';
 import { useRestaurant } from '@/hooks/useRestaurant';
+import { MobilePWAInstallGate } from '@/components/ui/MobilePWAInstallGate';
 
 type ViewMode = 'LOGIN' | 'FORGOT_PASSWORD' | 'RESET_PASSWORD';
 
@@ -268,6 +269,11 @@ export default function AdminLogin() {
   };
 
   return (
+    <MobilePWAInstallGate
+      restaurantName={restaurant?.name || 'Qdine'}
+      logoUrl={restaurant?.logo_url}
+      primaryColor={primaryColor}
+    >
     <div style={{
       minHeight: '100vh',
       display: 'flex',
@@ -1024,5 +1030,6 @@ export default function AdminLogin() {
       </div>
 
     </div>
+    </MobilePWAInstallGate>
   );
 }
