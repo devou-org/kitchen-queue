@@ -92,6 +92,10 @@ async function _POST(request: NextRequest) {
 
     const body = await request.json().catch(() => ({}));
     const rawMessages = Array.isArray(body?.messages) ? body.messages : [];
+    const sessionId =
+      typeof body?.sessionId === 'string' && body.sessionId.trim()
+        ? body.sessionId.trim()
+        : 'default';
     const messages = sanitizeIncomingUIMessages(rawMessages);
     if (messages.length === 0) {
       return NextResponse.json(
@@ -103,7 +107,7 @@ async function _POST(request: NextRequest) {
     const restaurantId = auth.restaurantId;
     const latestIncoming = messages[messages.length - 1];
     if (latestIncoming) {
-      AIChatHistoryRepository.upsertMessage(restaurantId, latestIncoming).catch((err) =>
+      AIChatHistoryRepository.upsertMessage(restaurantId, latestIncoming, sessionId).catch((err) =>
         console.error('Failed to persist incoming AI chat message:', err)
       );
     }
@@ -183,7 +187,7 @@ async function _POST(request: NextRequest) {
       onEnd: async ({ responseMessage }) => {
         if (responseMessage) {
           try {
-            await AIChatHistoryRepository.upsertMessage(restaurantId, responseMessage);
+            await AIChatHistoryRepository.upsertMessage(restaurantId, responseMessage, sessionId);
           } catch (persistErr) {
             console.error('Failed to persist assistant AI chat message:', persistErr);
           }

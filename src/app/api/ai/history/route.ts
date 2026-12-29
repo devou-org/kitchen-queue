@@ -15,8 +15,28 @@ async function _GET(request: NextRequest) {
       );
     }
 
-    const messages = await AIChatHistoryRepository.getMessagesByRestaurant(auth.restaurantId);
-    return NextResponse.json({ success: true, messages });
+    const { searchParams } = new URL(request.url);
+    const requestedSessionId = searchParams.get('sessionId');
+    const search = searchParams.get('search') || '';
+
+    const conversations = await AIChatHistoryRepository.listConversations(
+      auth.restaurantId,
+      search
+    );
+
+    const activeSessionId =
+      requestedSessionId || (conversations.length > 0 ? conversations[0].id : null);
+
+    const messages = activeSessionId
+      ? await AIChatHistoryRepository.getMessagesByRestaurant(auth.restaurantId, activeSessionId)
+      : [];
+
+    return NextResponse.json({
+      success: true,
+      conversations,
+      activeSessionId,
+      messages,
+    });
   } catch (err) {
     console.error('GET /api/ai/history error:', err);
     return NextResponse.json(
@@ -36,7 +56,10 @@ async function _DELETE(request: NextRequest) {
       );
     }
 
-    await AIChatHistoryRepository.clearMessagesByRestaurant(auth.restaurantId);
+    const { searchParams } = new URL(request.url);
+    const sessionId = searchParams.get('sessionId') || undefined;
+
+    await AIChatHistoryRepository.clearMessagesByRestaurant(auth.restaurantId, sessionId);
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error('DELETE /api/ai/history error:', err);
@@ -49,4 +72,3 @@ async function _DELETE(request: NextRequest) {
 
 export const GET = withObservability('/api/ai/history', _GET);
 export const DELETE = withObservability('/api/ai/history', _DELETE);
-

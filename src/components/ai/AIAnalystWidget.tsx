@@ -23,6 +23,8 @@ import {
   Copy,
   Check,
   Plus,
+  ChevronDown,
+  Search,
 } from 'lucide-react';
 import { useRestaurant } from '@/hooks/useRestaurant';
 import { AICreditProgressBar, AICreditData } from './AICreditProgressBar';
@@ -31,13 +33,19 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { StepTimeline } from './StepTimeline';
 import { VoiceInputButton } from './VoiceInputButton';
 
-const QDINE_LOGO_URL = 'https://ik.imagekit.io/j2q8x5lu0/qdine/qdine-logo-rotated.png';
+const QDINE_LOGO_URL = 'https://ik.imagekit.io/j2q8x5lu0/products/sb/WhatsApp_Image_2026-12-27_at_1.13.04_PM_o4rpko5WW.jpeg';
 
 const QUICK_PROMPTS = [
   'How much did we sell yesterday vs today?',
   'What are our top 5 best selling items this week?',
   'What time of day do we make the most sales?',
 ];
+
+interface ConversationItem {
+  id: string;
+  title: string;
+  updated_at: string;
+}
 
 interface AttachedImage {
   name: string;
@@ -74,7 +82,7 @@ function QdineAvatar({
           width: '100%',
           height: '100%',
           objectFit: 'cover',
-          transform: 'scale(1.45)',
+          transform: 'none',
         }}
       />
     </div>
@@ -120,11 +128,25 @@ export function AIAnalystWidget({
   const [attachedImage, setAttachedImage] = useState<AttachedImage | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isVoiceListening, setIsVoiceListening] = useState(false);
+  const [conversations, setConversations] = useState<ConversationItem[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState<string>(() =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `conv-${Date.now()}`
+  );
+  const [historyMenuOpen, setHistoryMenuOpen] = useState(false);
+  const [historySearch, setHistorySearch] = useState('');
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const historyLoadedSlugRef = useRef<string | null>(null);
+  const historyDropdownRef = useRef<HTMLDivElement>(null);
+  const activeSessionIdRef = useRef<string>(activeSessionId);
+
+  useEffect(() => {
+    activeSessionIdRef.current = activeSessionId;
+  }, [activeSessionId]);
 
   const fetchCreditData = useCallback(async () => {
     if (!slugStr) return;
@@ -149,9 +171,29 @@ export function AIAnalystWidget({
       new DefaultChatTransport({
         api: '/api/ai/chat',
         headers: (): Record<string, string> => (slugStr ? { 'x-restaurant-slug': slugStr } : {}),
+        body: () => ({ sessionId: activeSessionIdRef.current }),
       }),
     [slugStr]
   );
+
+  const refreshConversations = useCallback(async () => {
+    if (!slugStr) return;
+    try {
+      const res = await fetch(
+        `/api/ai/history?sessionId=${encodeURIComponent(activeSessionIdRef.current)}`,
+        {
+          headers: { 'x-restaurant-slug': slugStr },
+          cache: 'no-store',
+        }
+      );
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.conversations)) {
+        setConversations(data.conversations);
+      }
+    } catch {
+      // ignore refresh errors
+    }
+  }, [slugStr]);
 
   const {
     messages,
@@ -167,10 +209,32 @@ export function AIAnalystWidget({
     sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithApprovalResponses,
     onFinish: () => {
       fetchCreditData();
+      refreshConversations();
     },
   });
 
   const isLoading = status === 'submitted' || status === 'streaming';
+
+  useEffect(() => {
+    if (!historyMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (
+        historyDropdownRef.current &&
+        !historyDropdownRef.current.contains(e.target as Node)
+      ) {
+        setHistoryMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHistoryMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [historyMenuOpen]);
 
   useEffect(() => {
     if (!slugStr || !isOpen) return;
@@ -186,8 +250,17 @@ export function AIAnalystWidget({
       .then((res) => res.json())
       .then((data) => {
         if (cancelled) return;
-        if (data?.success && Array.isArray(data.messages) && data.messages.length > 0) {
-          setMessages((prev) => (prev.length === 0 ? data.messages : prev));
+        if (data?.success) {
+          if (Array.isArray(data.conversations)) {
+            setConversations(data.conversations);
+          }
+          if (data.activeSessionId) {
+            activeSessionIdRef.current = data.activeSessionId;
+            setActiveSessionId(data.activeSessionId);
+          }
+          if (Array.isArray(data.messages) && data.messages.length > 0) {
+            setMessages((prev) => (prev.length === 0 ? data.messages : prev));
+          }
         }
       })
       .catch((err) => {
@@ -199,17 +272,77 @@ export function AIAnalystWidget({
     };
   }, [slugStr, isOpen, setMessages]);
 
-  const handleClearHistory = useCallback(() => {
+  const handleNewConversation = useCallback(() => {
     stop();
     clearError();
+    const nextId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `conv-${Date.now()}`;
+    activeSessionIdRef.current = nextId;
+    setActiveSessionId(nextId);
     setMessages([]);
-    if (slugStr) {
-      fetch('/api/ai/history', {
-        method: 'DELETE',
-        headers: { 'x-restaurant-slug': slugStr },
-      }).catch((err) => console.error('Failed to clear AI chat history:', err));
-    }
-  }, [stop, clearError, setMessages, slugStr]);
+    setHistoryMenuOpen(false);
+    setTimeout(() => inputRef.current?.focus(), 0);
+  }, [stop, clearError, setMessages]);
+
+  const handleSelectConversation = useCallback(
+    async (sessionId: string) => {
+      if (!slugStr) return;
+      stop();
+      clearError();
+      activeSessionIdRef.current = sessionId;
+      setActiveSessionId(sessionId);
+      setHistoryMenuOpen(false);
+      try {
+        const res = await fetch(
+          `/api/ai/history?sessionId=${encodeURIComponent(sessionId)}`,
+          {
+            headers: { 'x-restaurant-slug': slugStr },
+            cache: 'no-store',
+          }
+        );
+        const data = await res.json();
+        if (data?.success && Array.isArray(data.messages)) {
+          setMessages(data.messages);
+        }
+      } catch (err) {
+        console.error('Failed to switch conversation:', err);
+      }
+    },
+    [slugStr, stop, clearError, setMessages]
+  );
+
+  const handleDeleteConversation = useCallback(
+    async (e: React.MouseEvent, sessionId: string) => {
+      e.stopPropagation();
+      if (!slugStr) return;
+      try {
+        await fetch(`/api/ai/history?sessionId=${encodeURIComponent(sessionId)}`, {
+          method: 'DELETE',
+          headers: { 'x-restaurant-slug': slugStr },
+        });
+        setConversations((prev) => prev.filter((c) => c.id !== sessionId));
+        if (activeSessionIdRef.current === sessionId) {
+          handleNewConversation();
+        }
+      } catch (err) {
+        console.error('Failed to delete conversation:', err);
+      }
+    },
+    [slugStr, handleNewConversation]
+  );
+
+  const activeConversationTitle = useMemo(() => {
+    const found = conversations.find((c) => c.id === activeSessionId);
+    return found?.title || 'New conversation';
+  }, [conversations, activeSessionId]);
+
+  const filteredConversations = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return conversations;
+    return conversations.filter((c) => c.title.toLowerCase().includes(q));
+  }, [conversations, historySearch]);
 
   useEffect(() => {
     if (slugStr && isOpen) {
@@ -393,91 +526,222 @@ export function AIAnalystWidget({
           {/* Clean White Header */}
           <div
             style={{
-              padding: '12px 16px',
+              padding: '10px 14px',
               background: '#FFFFFF',
               borderBottom: '1px solid #F1F5F9',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: '10px',
+              gap: '8px',
+              position: 'relative',
+              zIndex: 20,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-              <QdineAvatar size={30} primaryColor={primaryColor} />
-              <span
-                style={{
-                  fontSize: '14.5px',
-                  fontWeight: 800,
-                  color: '#0F172A',
-                  letterSpacing: '-0.01em',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                Qdine AI Analyst
-              </span>
-              <AICreditProgressBar creditData={creditData} loading={loadingCredit} />
+            {/* Left: Conversation Switcher Dropdown */}
+            <div ref={historyDropdownRef} style={{ position: 'relative', minWidth: 0, flex: 1 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                <button
+                  type="button"
+                  onClick={() => setHistoryMenuOpen((v) => !v)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '5px 8px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: historyMenuOpen ? '#F1F5F9' : 'transparent',
+                    color: '#0F172A',
+                    fontSize: '13.5px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    maxWidth: '240px',
+                    minWidth: 0,
+                  }}
+                  title={activeConversationTitle}
+                >
+                  <span
+                    style={{
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {activeConversationTitle}
+                  </span>
+                  <ChevronDown
+                    size={15}
+                    color="#475569"
+                    style={{
+                      flexShrink: 0,
+                      transform: historyMenuOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                      transition: 'transform 0.15s ease',
+                    }}
+                  />
+                </button>
+                <AICreditProgressBar creditData={creditData} loading={loadingCredit} />
+              </div>
+
+              {historyMenuOpen && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 8px)',
+                    left: 0,
+                    width: '290px',
+                    maxWidth: 'calc(100vw - 48px)',
+                    background: '#FFFFFF',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: '14px',
+                    boxShadow: '0 16px 40px rgba(15, 23, 42, 0.14)',
+                    padding: '10px',
+                    zIndex: 50,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '7px 10px',
+                      borderRadius: '10px',
+                      border: '1px solid #CBD5E1',
+                      background: '#FFFFFF',
+                      marginBottom: '8px',
+                    }}
+                  >
+                    <input
+                      type="text"
+                      value={historySearch}
+                      onChange={(e) => setHistorySearch(e.target.value)}
+                      placeholder="Search..."
+                      autoFocus
+                      style={{
+                        flex: 1,
+                        border: 'none',
+                        outline: 'none',
+                        background: 'transparent',
+                        fontSize: '13px',
+                        color: '#0F172A',
+                        minWidth: 0,
+                      }}
+                    />
+                    <Search size={15} color="#64748B" style={{ flexShrink: 0 }} />
+                  </div>
+
+                  <div style={{ maxHeight: '220px', overflowY: 'auto' }}>
+                    {filteredConversations.length === 0 ? (
+                      <div
+                        style={{
+                          padding: '10px 8px',
+                          fontSize: '12.5px',
+                          color: '#64748B',
+                          fontWeight: 500,
+                        }}
+                      >
+                        No conversations yet
+                      </div>
+                    ) : (
+                      filteredConversations.map((conv) => {
+                        const isActive = conv.id === activeSessionId;
+                        return (
+                          <div
+                            key={conv.id}
+                            onClick={() => handleSelectConversation(conv.id)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleSelectConversation(conv.id);
+                              }
+                            }}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '8px',
+                              padding: '7px 8px',
+                              borderRadius: '8px',
+                              cursor: 'pointer',
+                              background: isActive ? '#F1F5F9' : 'transparent',
+                              color: '#0F172A',
+                              fontSize: '12.5px',
+                              fontWeight: isActive ? 700 : 500,
+                            }}
+                          >
+                            <span
+                              style={{
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                minWidth: 0,
+                              }}
+                            >
+                              {conv.title}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => handleDeleteConversation(e, conv.id)}
+                              title="Delete conversation"
+                              aria-label="Delete conversation"
+                              style={{
+                                border: 'none',
+                                background: 'transparent',
+                                color: '#94A3B8',
+                                cursor: 'pointer',
+                                padding: '2px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                flexShrink: 0,
+                              }}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            {/* Right: New (+), Expand, Close */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
               <button
                 type="button"
-                onClick={() => {
-                  if (messages.length > 0) {
-                    stop();
-                    clearError();
-                    setMessages([]);
-                  }
-                }}
-                title="Suggested prompts"
+                onClick={handleNewConversation}
+                title="New conversation"
+                aria-label="New conversation"
                 style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '9px',
-                  border: '1px solid #E2E8F0',
-                  background: '#F8FAFC',
-                  color: '#64748B',
+                  width: '30px',
+                  height: '30px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: 'transparent',
+                  color: '#475569',
                   cursor: 'pointer',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
-                <Sparkles size={14} />
+                <Plus size={16} />
               </button>
-
-              {messages.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleClearHistory}
-                  title="Clear chat"
-                  style={{
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '9px',
-                    border: '1px solid #FECACA',
-                    background: '#FEF2F2',
-                    color: '#EF4444',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Trash2 size={14} />
-                </button>
-              )}
 
               <button
                 type="button"
                 className="ai-expand-btn"
                 onClick={() => setIsExpanded((v) => !v)}
                 title={isExpanded ? 'Collapse' : 'Expand'}
+                aria-label={isExpanded ? 'Collapse' : 'Expand'}
                 style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '9px',
-                  border: '1px solid #E2E8F0',
-                  background: '#F8FAFC',
+                  width: '30px',
+                  height: '30px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: 'transparent',
                   color: '#475569',
                   cursor: 'pointer',
                   display: 'flex',
@@ -492,12 +756,13 @@ export function AIAnalystWidget({
                 type="button"
                 onClick={() => setIsOpen(false)}
                 title="Close"
+                aria-label="Close"
                 style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '9px',
-                  border: '1px solid #E2E8F0',
-                  background: '#F8FAFC',
+                  width: '30px',
+                  height: '30px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: 'transparent',
                   color: '#475569',
                   cursor: 'pointer',
                   display: 'flex',
@@ -505,7 +770,7 @@ export function AIAnalystWidget({
                   justifyContent: 'center',
                 }}
               >
-                <X size={14} />
+                <X size={16} />
               </button>
             </div>
           </div>
