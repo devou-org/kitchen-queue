@@ -2,7 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getRestaurantById, getRestaurantBySlug, getRestaurantModules } from '@/lib/db';
 import { requireAdmin } from '@/lib/auth';
 import { hasModulePermission } from '@/lib/admin-modules';
-import { AIModuleName } from '../modules/ai-module.interface';
+import { getOrSetCache } from '../cache/ttl-cache';
+export type AIModuleName =
+  | 'sales'
+  | 'products'
+  | 'orders'
+  | 'finance'
+  | 'inventory'
+  | 'tables'
+  | 'knowledge'
+  | 'external';
 import { AIAgentError } from '../errors/ai-error-handler';
 
 export interface RestaurantAccessProfile {
@@ -42,6 +51,8 @@ const TOOL_RBAC_REQUIREMENT: Record<string, string> = {
   listCategories: 'products',
   createCategory: 'products',
   deleteCategory: 'products',
+  reorderCategories: 'products',
+  reorderMenuItems: 'products',
   // Orders
   listOrders: 'orders',
   getOrderStatus: 'orders',
@@ -56,6 +67,18 @@ const TOOL_RBAC_REQUIREMENT: Record<string, string> = {
   getInventorySummary: 'inventory',
   listLowStockIngredients: 'inventory',
   updateIngredientStock: 'inventory',
+  listIngredients: 'inventory',
+  createIngredient: 'inventory',
+  deleteIngredient: 'inventory',
+  listRecipes: 'inventory',
+  createRecipe: 'inventory',
+  deleteRecipe: 'inventory',
+  listSuppliers: 'inventory',
+  createSupplier: 'inventory',
+  deleteSupplier: 'inventory',
+  recordWastage: 'inventory',
+  createPurchaseOrder: 'inventory',
+  deletePurchaseOrder: 'inventory',
   // Tables
   getTableOccupancy: 'tables',
   getTableTurnover: 'tables',
@@ -68,16 +91,39 @@ const TOOL_RBAC_REQUIREMENT: Record<string, string> = {
   getTableCapacityPerformance: 'tables',
   getRevenuePerTableHour: 'tables',
   getTableOperationsInsights: 'tables',
-  // Knowledge & External
+  // Knowledge, Settings & External
+  getRestaurantSettings: 'settings',
+  updateRestaurantSettings: 'settings',
   searchRestaurantKnowledge: 'settings',
   getHolidays: 'analytics',
   getWeather: 'analytics',
+  // Loyalty
+  getLoyaltyOverview: 'loyalty',
+  listLoyaltyCustomers: 'loyalty',
+  listLoyaltyRewards: 'loyalty',
+  listLoyaltyTransactions: 'loyalty',
+  adjustLoyaltyPoints: 'loyalty',
+  createLoyaltyReward: 'loyalty',
+  deleteLoyaltyReward: 'loyalty',
+  updateLoyaltySettings: 'loyalty',
 };
 
 const TOOL_SUBSCRIPTION_MODULE: Record<string, string> = {
   getInventorySummary: 'INVENTORY',
   listLowStockIngredients: 'INVENTORY',
   updateIngredientStock: 'INVENTORY',
+  listIngredients: 'INVENTORY',
+  createIngredient: 'INVENTORY',
+  deleteIngredient: 'INVENTORY',
+  listRecipes: 'INVENTORY',
+  createRecipe: 'INVENTORY',
+  deleteRecipe: 'INVENTORY',
+  listSuppliers: 'INVENTORY',
+  createSupplier: 'INVENTORY',
+  deleteSupplier: 'INVENTORY',
+  recordWastage: 'INVENTORY',
+  createPurchaseOrder: 'INVENTORY',
+  deletePurchaseOrder: 'INVENTORY',
   getFinanceSummary: 'FINANCE_MANAGEMENT',
   listFinanceTransactions: 'FINANCE_MANAGEMENT',
   getTillReconciliation: 'FINANCE_MANAGEMENT',
@@ -103,6 +149,7 @@ export class AIAccessControlService {
   static async resolveRequestAuth(request: NextRequest): Promise<{
     errorResponse?: NextResponse;
     restaurantId?: string;
+    restaurant?: Record<string, unknown>;
     userId?: string;
     isAdmin?: boolean;
     permissions?: string[];
@@ -145,6 +192,7 @@ export class AIAccessControlService {
 
     return {
       restaurantId: restaurant.id,
+      restaurant: restaurant as Record<string, unknown>,
       userId: admin.userId,
       isAdmin: Boolean(admin.isAdmin),
       permissions: admin.permissions || (admin.isAdmin ? ['*'] : []),
@@ -155,26 +203,33 @@ export class AIAccessControlService {
     restaurantId: string;
     isAdmin: boolean;
     permissions?: string[];
+    restaurant?: Record<string, unknown>;
   }): Promise<RestaurantAccessProfile> {
-    const [restaurant, moduleRows] = await Promise.all([
-      getRestaurantById(params.restaurantId),
-      getRestaurantModules(params.restaurantId),
+    const [restaurant, enabledModules] = await Promise.all([
+      params.restaurant
+        ? Promise.resolve(params.restaurant)
+        : getOrSetCache(`ai:rest:${params.restaurantId}`, 60_000, () =>
+            getRestaurantById(params.restaurantId)
+          ),
+      getOrSetCache(`ai:modules:${params.restaurantId}`, 60_000, async () => {
+        const moduleRows = await getRestaurantModules(params.restaurantId);
+        const map: Record<string, boolean> = {};
+        for (const row of moduleRows || []) {
+          map[row.module_name] = Boolean(row.is_enabled);
+        }
+        return map;
+      }),
     ]);
 
     if (!restaurant) {
-      throw new AIAgentError('NOT_FOUND', 'Restaurant not found.', undefined, 404);
-    }
-
-    const enabledModules: Record<string, boolean> = {};
-    for (const row of moduleRows || []) {
-      enabledModules[row.module_name] = Boolean(row.is_enabled);
+      throw new Error('Restaurant not found.');
     }
 
     return {
       restaurantId: params.restaurantId,
-      selectedProduct: restaurant.selected_product || 'POS',
-      billingTier: restaurant.billing_tier || 'ESSENTIAL',
-      billingStatus: restaurant.billing_status || 'ACTIVE',
+      selectedProduct: (restaurant.selected_product as string) || 'POS',
+      billingTier: (restaurant.billing_tier as string) || 'ESSENTIAL',
+      billingStatus: (restaurant.billing_status as string) || 'ACTIVE',
       enabledModules,
       userPermissions: params.permissions || (params.isAdmin ? ['*'] : []),
       isAdmin: params.isAdmin,

@@ -1247,14 +1247,28 @@ export async function getSuppliers(restaurantId: string): Promise<Supplier[]> {
   const query = `
     SELECT
       s.*,
-      COALESCE(SUM(po.total_amount) FILTER (WHERE po.status = 'RECEIVED'), 0)::float AS total_purchases,
-      COUNT(DISTINCT i.id)::int AS products_count,
-      MAX(po.received_date) AS last_purchase_date
+      COALESCE(po_agg.total_purchases, 0)::float AS total_purchases,
+      COALESCE(item_agg.products_count, 0)::int AS products_count,
+      po_agg.last_purchase_date
     FROM suppliers s
-    LEFT JOIN purchase_orders po ON po.supplier_id = s.id
-    LEFT JOIN inventory_items i ON i.supplier_id = s.id
+    LEFT JOIN (
+      SELECT
+        supplier_id,
+        COALESCE(SUM(total_amount) FILTER (WHERE UPPER(COALESCE(status, 'RECEIVED')) != 'CANCELLED'), 0) AS total_purchases,
+        MAX(received_date) AS last_purchase_date
+      FROM purchase_orders
+      WHERE restaurant_id = $1 AND supplier_id IS NOT NULL
+      GROUP BY supplier_id
+    ) po_agg ON po_agg.supplier_id = s.id
+    LEFT JOIN (
+      SELECT
+        supplier_id,
+        COUNT(*)::int AS products_count
+      FROM inventory_items
+      WHERE restaurant_id = $1 AND supplier_id IS NOT NULL
+      GROUP BY supplier_id
+    ) item_agg ON item_agg.supplier_id = s.id
     WHERE s.restaurant_id = $1
-    GROUP BY s.id
     ORDER BY s.name ASC
   `;
   const res = await pool.query(query, [restaurantId]);

@@ -16,7 +16,7 @@ export function formatDate(date: string | Date | null | undefined): string {
   });
 }
 
-export function formatDateTime(date: string | Date | null | undefined): string {
+export function formatDateTime(date: string | Date | null | undefined, timeZone?: string): string {
   if (!date) return '-';
   const d = new Date(date);
   if (isNaN(d.getTime())) return '-';
@@ -27,6 +27,7 @@ export function formatDateTime(date: string | Date | null | undefined): string {
     hour: '2-digit',
     minute: '2-digit',
     hour12: true,
+    ...(timeZone ? { timeZone } : {}),
   });
 }
 
