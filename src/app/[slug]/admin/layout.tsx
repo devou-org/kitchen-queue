@@ -236,9 +236,13 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
     }
   }, [restaurant, resLoading, pathname, router, slug, showOrdering, showQueue, refresh]);
 
-  // If on login page, render children without sidebar
+  // If on login page, render children without sidebar (manifest is injected via admin/login/layout.tsx metadata)
   if (pathname === `/${slug}/admin/login`) {
-    return <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>{children}</div>;
+    return (
+      <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
+        {children}
+      </div>
+    );
   }
 
   // If loading auth or restaurant data, show centered loader
