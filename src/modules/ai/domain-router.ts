@@ -9,6 +9,7 @@ export const AI_DOMAINS = [
   'orders',
   'finance',
   'inventory',
+  'loyalty',
   'tables',
   'settings',
   'external',
@@ -78,6 +79,16 @@ export const DOMAIN_TOOLS: Record<AIDomain, readonly string[]> = {
     'getTableOperationsInsights',
   ],
   settings: ['getRestaurantSettings', 'updateRestaurantSettings'],
+  loyalty: [
+    'getLoyaltyOverview',
+    'listLoyaltyCustomers',
+    'listLoyaltyRewards',
+    'listLoyaltyTransactions',
+    'adjustLoyaltyPoints',
+    'createLoyaltyReward',
+    'deleteLoyaltyReward',
+    'updateLoyaltySettings',
+  ],
   external: ['searchRestaurantKnowledge', 'getHolidays', 'getWeather'],
 };
 
@@ -206,6 +217,7 @@ export async function routeQueryDomains(messages: UIMessage[]): Promise<RouterRe
         '- orders: order list, order status, kitchen prep/wait timing',
         '- finance: P&L, profit/loss, ledger transactions, till reconciliation, expenses',
         '- inventory: ingredients, stock levels, low stock, recipes/BOM, suppliers, wastage, purchase orders',
+        '- loyalty: loyalty program settings, member points, rewards catalog, points adjustments/transactions',
         '- tables: table occupancy, turnover, turn time, utilization, floor/table performance',
         '- settings: restaurant branding, profile, contact, operating hours, tax/bill display',
         '- external: restaurant policies/FAQ/SOP knowledge, holidays, weather',

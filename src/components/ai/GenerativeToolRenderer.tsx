@@ -75,6 +75,14 @@ const TOOL_LABELS: Record<string, string> = {
   updateRestaurantSettings: 'Update restaurant settings',
   getHolidays: 'Checking public holidays',
   getWeather: 'Checking local weather',
+  getLoyaltyOverview: 'Checking loyalty overview',
+  listLoyaltyCustomers: 'Looking up loyalty members',
+  listLoyaltyRewards: 'Looking up loyalty rewards',
+  listLoyaltyTransactions: 'Checking loyalty points log',
+  adjustLoyaltyPoints: 'Adjust loyalty points',
+  createLoyaltyReward: 'Create loyalty reward',
+  deleteLoyaltyReward: 'Delete loyalty reward',
+  updateLoyaltySettings: 'Update loyalty settings',
 };
 
 function fmtCurrency(val: unknown): string {
@@ -974,6 +982,52 @@ export function GenerativeToolRenderer({
           { key: 'status', label: 'Status' },
         ]}
         rows={out.products}
+      />
+    );
+  }
+
+  // Loyalty Program & Rewards
+  if (toolName === 'getLoyaltyOverview') {
+    return (
+      <KPIGrid
+        title="Loyalty Program Overview"
+        icon={<DollarSign size={14} color={primaryColor} />}
+        items={[
+          { label: 'Status', value: out.is_enabled ? 'Active' : 'Paused', accent: out.is_enabled ? primaryColor : '#DC2626' },
+          { label: 'Members', value: String(out.total_members ?? 0) },
+          { label: 'Active Rewards', value: String(out.active_rewards_count ?? 0) },
+          { label: 'Mode', value: String(out.loyalty_mode ?? 'POINTS') },
+        ]}
+      />
+    );
+  }
+
+  if (toolName === 'listLoyaltyCustomers' && Array.isArray(out.customers) && out.customers.length > 0) {
+    return (
+      <DynamicDataTable
+        title={`Loyalty Members (${out.total})`}
+        columns={[
+          { key: 'name', label: 'Customer' },
+          { key: 'phone', label: 'Phone' },
+          { key: 'points_balance', label: 'Points', format: 'number' },
+          { key: 'total_visits', label: 'Visits', format: 'number' },
+        ]}
+        rows={out.customers}
+      />
+    );
+  }
+
+  if (toolName === 'listLoyaltyRewards' && Array.isArray(out.rewards) && out.rewards.length > 0) {
+    return (
+      <DynamicDataTable
+        title={`Loyalty Rewards (${out.total})`}
+        columns={[
+          { key: 'name', label: 'Reward' },
+          { key: 'points_required', label: 'Points', format: 'number' },
+          { key: 'reward_type', label: 'Type' },
+          { key: 'discount_value', label: 'Value', format: 'number' },
+        ]}
+        rows={out.rewards}
       />
     );
   }

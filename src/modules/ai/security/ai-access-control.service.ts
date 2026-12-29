@@ -97,6 +97,15 @@ const TOOL_RBAC_REQUIREMENT: Record<string, string> = {
   searchRestaurantKnowledge: 'settings',
   getHolidays: 'analytics',
   getWeather: 'analytics',
+  // Loyalty
+  getLoyaltyOverview: 'loyalty',
+  listLoyaltyCustomers: 'loyalty',
+  listLoyaltyRewards: 'loyalty',
+  listLoyaltyTransactions: 'loyalty',
+  adjustLoyaltyPoints: 'loyalty',
+  createLoyaltyReward: 'loyalty',
+  deleteLoyaltyReward: 'loyalty',
+  updateLoyaltySettings: 'loyalty',
 };
 
 const TOOL_SUBSCRIPTION_MODULE: Record<string, string> = {

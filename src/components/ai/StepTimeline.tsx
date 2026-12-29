@@ -62,6 +62,14 @@ const STEP_LABELS: Record<string, { running: string; done: string; error: string
   updateRestaurantSettings: { running: 'Updating restaurant settings', done: 'Updated restaurant settings', error: 'Cancelled settings update' },
   getHolidays: { running: 'Checking public holidays', done: 'Checked public holidays', error: 'Failed holiday check' },
   getWeather: { running: 'Checking local weather', done: 'Checked local weather', error: 'Failed weather check' },
+  getLoyaltyOverview: { running: 'Checking loyalty overview', done: 'Checked loyalty overview', error: 'Failed loyalty overview' },
+  listLoyaltyCustomers: { running: 'Looking up loyalty members', done: 'Looked up loyalty members', error: 'Failed loyalty members' },
+  listLoyaltyRewards: { running: 'Looking up loyalty rewards', done: 'Looked up loyalty rewards', error: 'Failed loyalty rewards' },
+  listLoyaltyTransactions: { running: 'Checking loyalty points log', done: 'Checked loyalty points log', error: 'Failed loyalty log' },
+  adjustLoyaltyPoints: { running: 'Adjusting loyalty points', done: 'Adjusted loyalty points', error: 'Cancelled points adjustment' },
+  createLoyaltyReward: { running: 'Creating loyalty reward', done: 'Created loyalty reward', error: 'Cancelled reward creation' },
+  deleteLoyaltyReward: { running: 'Deleting loyalty reward', done: 'Deleted loyalty reward', error: 'Cancelled reward deletion' },
+  updateLoyaltySettings: { running: 'Updating loyalty settings', done: 'Updated loyalty settings', error: 'Cancelled loyalty settings' },
 };
 
 export interface TimelineStep {

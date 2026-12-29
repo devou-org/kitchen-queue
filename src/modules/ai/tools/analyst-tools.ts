@@ -27,6 +27,14 @@ import {
   getCategories,
   updateCategorySequence,
   updateProductSequence,
+  getLoyaltySettings,
+  updateLoyaltySettings,
+  getLoyaltyCustomersList,
+  adjustCustomerPoints,
+  getLoyaltyRewards,
+  createLoyaltyReward,
+  deleteLoyaltyReward,
+  getLoyaltyTransactionsList,
   pool,
 } from '@/lib/db';
 import {
@@ -73,6 +81,10 @@ export const MUTATING_TOOL_NAMES = new Set([
   'updateRestaurantSettings',
   'createExpense',
   'deleteExpense',
+  'adjustLoyaltyPoints',
+  'createLoyaltyReward',
+  'deleteLoyaltyReward',
+  'updateLoyaltySettings',
 ]);
 
 const dateRangeSchema = z.object({
@@ -1690,6 +1702,275 @@ export function buildAuthorizedAnalystTools(params: {
       }),
       execute: async (args) => getWeatherTool(restaurantId, args),
     }),
+
+    // ── Loyalty Program & Rewards ───────────────────────────────────────────
+    getLoyaltyOverview: tool({
+      description:
+        'Returns loyalty program status, earning/redemption settings, enrolled customer count, active rewards count, and top members.',
+      inputSchema: z.object({}),
+      execute: async () => {
+        const [settings, customersRes, rewardsRes] = await Promise.all([
+          getLoyaltySettings(restaurantId),
+          getLoyaltyCustomersList(restaurantId, '', 1, 10),
+          getLoyaltyRewards(restaurantId, 1, 20),
+        ]);
+        return {
+          is_enabled: Boolean(settings?.is_enabled),
+          loyalty_mode: settings?.loyalty_mode || 'POINTS',
+          points_earning_rate: Number(settings?.points_earning_rate ?? 0),
+          points_redemption_rate_points: Number(settings?.points_redemption_rate_points ?? 0),
+          points_redemption_rate_amount: Number(settings?.points_redemption_rate_amount ?? 0),
+          min_order_amount: Number(settings?.min_order_amount ?? 0),
+          total_members: Number(customersRes?.totalRecords ?? 0),
+          active_rewards_count: Number(rewardsRes?.totalRecords ?? 0),
+          top_customers: (customersRes?.customers || []).slice(0, 5).map((c: Record<string, unknown>) => ({
+            name: c.customer_name || c.name || 'Guest',
+            phone: c.customer_phone || c.phone || '',
+            points_balance: Number(c.points_balance ?? 0),
+            total_visits: Number(c.total_visits ?? 0),
+          })),
+        };
+      },
+    }),
+
+    listLoyaltyCustomers: tool({
+      description: 'Lists enrolled loyalty customers with points balance, visits, and total spend.',
+      inputSchema: z.object({
+        search: z.string().optional().describe('Filter by customer name or phone'),
+        limit: z.number().int().min(1).max(100).optional().default(25),
+      }),
+      execute: async ({ search, limit }) => {
+        const res = await getLoyaltyCustomersList(restaurantId, search || '', 1, limit);
+        return {
+          total: Number(res?.totalRecords ?? 0),
+          customers: (res?.customers || []).map((c: Record<string, unknown>) => ({
+            name: c.customer_name || c.name || 'Guest',
+            phone: c.customer_phone || c.phone || '',
+            points_balance: Number(c.points_balance ?? 0),
+            total_visits: Number(c.total_visits ?? 0),
+            total_spent: Number(c.total_spent ?? 0),
+          })),
+        };
+      },
+    }),
+
+    listLoyaltyRewards: tool({
+      description: 'Lists configured loyalty rewards with points required and discount values.',
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(50).optional().default(25),
+      }),
+      execute: async ({ limit }) => {
+        const res = await getLoyaltyRewards(restaurantId, 1, limit);
+        return {
+          total: Number(res?.totalRecords ?? 0),
+          rewards: (res?.rewards || []).map((r: Record<string, unknown>) => ({
+            name: r.name,
+            points_required: Number(r.points_required ?? 0),
+            reward_type: r.reward_type,
+            discount_value: Number(r.discount_value ?? 0),
+            min_purchase_amount: Number(r.min_purchase_amount ?? 0),
+            is_active: Boolean(r.is_active),
+          })),
+        };
+      },
+    }),
+
+    listLoyaltyTransactions: tool({
+      description: 'Lists loyalty points transactions (earn, redeem, manual adjustments).',
+      inputSchema: z.object({
+        type: z.enum(['EARN', 'REDEEM', 'ADJUST']).optional(),
+        limit: z.number().int().min(1).max(100).optional().default(25),
+      }),
+      execute: async ({ type, limit }) => {
+        const res = await getLoyaltyTransactionsList(restaurantId, 1, limit, type);
+        return {
+          total: Number(res?.totalRecords ?? 0),
+          transactions: res?.transactions || [],
+        };
+      },
+    }),
+
+    adjustLoyaltyPoints: tool({
+      description:
+        'Adds or deducts loyalty points for one or multiple customers by `customer_name` or `phone` (use `items` array for >1 customers). Requires user approval.',
+      inputSchema: z.object({
+        items: z
+          .array(
+            z.object({
+              customer_name: z.string().optional(),
+              phone: z.string().optional(),
+              points_delta: z.number().int(),
+              reason: z.string().optional(),
+            })
+          )
+          .optional(),
+        customer_name: z.string().optional(),
+        phone: z.string().optional(),
+        points_delta: z.number().int().optional(),
+        reason: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const entries =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.points_delta !== undefined && (args.customer_name || args.phone)
+            ? [
+                {
+                  customer_name: args.customer_name,
+                  phone: args.phone,
+                  points_delta: args.points_delta,
+                  reason: args.reason,
+                },
+              ]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or `customer_name`/`phone` and `points_delta`.' };
+        }
+        return runBulkMutation(entries, 'adjustLoyaltyPoints', async (entry) => {
+          const query = (entry.phone || entry.customer_name || '').trim();
+          const res = await getLoyaltyCustomersList(restaurantId, query, 1, 10);
+          const match = (res?.customers || []).find((c: Record<string, unknown>) => {
+            const cName = String(c.customer_name || c.name || '').toLowerCase();
+            const cPhone = String(c.customer_phone || c.phone || '').toLowerCase();
+            return (
+              (entry.phone && cPhone.includes(entry.phone.trim().toLowerCase())) ||
+              (entry.customer_name && cName === entry.customer_name.trim().toLowerCase()) ||
+              (entry.customer_name && cName.includes(entry.customer_name.trim().toLowerCase()))
+            );
+          }) as Record<string, unknown> | undefined;
+          if (!match || !match.id) {
+            throw new Error(`Could not find loyalty customer "${query}".`);
+          }
+          return adjustCustomerPoints(
+            restaurantId,
+            String(match.id),
+            entry.points_delta,
+            entry.reason || 'AI points adjustment'
+          );
+        });
+      },
+    }),
+
+    createLoyaltyReward: tool({
+      description:
+        'Creates one or multiple loyalty rewards (use `items` array for >1 rewards). Requires user approval.',
+      inputSchema: z.object({
+        items: z
+          .array(
+            z.object({
+              name: z.string().min(1),
+              points_required: z.number().int().positive(),
+              reward_type: z.enum(['FIXED_DISCOUNT', 'PERCENTAGE_DISCOUNT', 'FREE_ITEM']),
+              discount_value: z.number().nonnegative().optional().default(0),
+              min_purchase_amount: z.number().nonnegative().optional().default(0),
+              valid_until: z.string().optional(),
+              product_names: z.array(z.string()).optional(),
+            })
+          )
+          .optional(),
+        name: z.string().optional(),
+        points_required: z.number().int().positive().optional(),
+        reward_type: z.enum(['FIXED_DISCOUNT', 'PERCENTAGE_DISCOUNT', 'FREE_ITEM']).optional(),
+        discount_value: z.number().nonnegative().optional().default(0),
+        min_purchase_amount: z.number().nonnegative().optional().default(0),
+        valid_until: z.string().optional(),
+        product_names: z.array(z.string()).optional(),
+      }),
+      execute: async (args) => {
+        const entries =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.name && args.points_required && args.reward_type
+            ? [
+                {
+                  name: args.name,
+                  points_required: args.points_required,
+                  reward_type: args.reward_type,
+                  discount_value: args.discount_value,
+                  min_purchase_amount: args.min_purchase_amount,
+                  valid_until: args.valid_until,
+                  product_names: args.product_names,
+                },
+              ]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or `name`, `points_required`, and `reward_type`.' };
+        }
+        const allProducts = entries.some((e) => e.reward_type === 'FREE_ITEM')
+          ? await ProductsService.listProducts(restaurantId, {})
+          : [];
+        return runBulkMutation(entries, 'createLoyaltyReward', async (entry) => {
+          const selectedProductIds: string[] = [];
+          if (entry.reward_type === 'FREE_ITEM' && entry.product_names?.length) {
+            for (const pName of entry.product_names) {
+              const found = allProducts.find(
+                (p) => p.name.trim().toLowerCase() === pName.trim().toLowerCase()
+              );
+              if (found) selectedProductIds.push(found.id);
+            }
+            if (selectedProductIds.length === 0) {
+              throw new Error(`Could not find matching menu product(s) for FREE_ITEM reward "${entry.name}".`);
+            }
+          }
+          return createLoyaltyReward(restaurantId, {
+            name: entry.name,
+            points_required: entry.points_required,
+            reward_type: entry.reward_type,
+            discount_value: entry.reward_type === 'FREE_ITEM' ? 0 : entry.discount_value ?? 0,
+            selected_product_ids: selectedProductIds,
+            min_purchase_amount: entry.min_purchase_amount ?? 0,
+            valid_until: entry.valid_until || null,
+          });
+        });
+      },
+    }),
+
+    deleteLoyaltyReward: tool({
+      description:
+        'Deletes one or multiple loyalty rewards by `name` (use `items` array for >1 rewards). Requires user approval.',
+      inputSchema: z.object({
+        items: z.array(z.object({ name: z.string().min(1) })).optional(),
+        name: z.string().optional(),
+      }),
+      execute: async (args) => {
+        const entries =
+          args.items && args.items.length > 0
+            ? args.items
+            : args.name
+            ? [{ name: args.name }]
+            : [];
+        if (entries.length === 0) {
+          return { error: 'Provide `items` array or reward `name`.' };
+        }
+        const rewardsRes = await getLoyaltyRewards(restaurantId, 1, 100);
+        const rewards = (rewardsRes?.rewards || []) as Array<{ id: string; name: string }>;
+        return runBulkMutation(entries, 'deleteLoyaltyReward', async ({ name }) => {
+          const match = rewards.find((r) => r.name.trim().toLowerCase() === name.trim().toLowerCase());
+          if (!match) {
+            throw new Error(`Could not find loyalty reward "${name}".`);
+          }
+          await deleteLoyaltyReward(restaurantId, match.id);
+          return { deletedReward: match.name };
+        });
+      },
+    }),
+
+    updateLoyaltySettings: tool({
+      description:
+        'Updates loyalty program settings (enable/disable, earning rate, redemption rate, min order amount). Requires user approval.',
+      inputSchema: z.object({
+        is_enabled: z.boolean().optional(),
+        points_earning_rate: z.number().nonnegative().optional(),
+        points_redemption_rate_points: z.number().positive().optional(),
+        points_redemption_rate_amount: z.number().positive().optional(),
+        min_order_amount: z.number().nonnegative().optional(),
+        loyalty_mode: z.enum(['POINTS', 'PUNCH_CARD', 'HYBRID']).optional(),
+      }),
+      execute: async (args) => {
+        const updated = await updateLoyaltySettings(restaurantId, args);
+        return { status: 'EXECUTED', settings: updated };
+      },
+    }),
   };
 
   const CATALOG_LOOKUP_TOOLS = new Set([
@@ -1698,6 +1979,8 @@ export function buildAuthorizedAnalystTools(params: {
     'listCategories',
     'listSuppliers',
     'listProducts',
+    'listLoyaltyCustomers',
+    'listLoyaltyRewards',
   ]);
 
   const compactForModel = (toolName: string, raw: unknown): unknown => {

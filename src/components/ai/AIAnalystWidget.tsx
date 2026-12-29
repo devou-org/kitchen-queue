@@ -124,6 +124,7 @@ export function AIAnalystWidget({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const historyLoadedSlugRef = useRef<string | null>(null);
 
   const fetchCreditData = useCallback(async () => {
     if (!slugStr) return;
@@ -170,6 +171,45 @@ export function AIAnalystWidget({
   });
 
   const isLoading = status === 'submitted' || status === 'streaming';
+
+  useEffect(() => {
+    if (!slugStr || !isOpen) return;
+    if (historyLoadedSlugRef.current === slugStr) return;
+
+    let cancelled = false;
+    historyLoadedSlugRef.current = slugStr;
+
+    fetch('/api/ai/history', {
+      headers: { 'x-restaurant-slug': slugStr },
+      cache: 'no-store',
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.success && Array.isArray(data.messages) && data.messages.length > 0) {
+          setMessages((prev) => (prev.length === 0 ? data.messages : prev));
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load AI chat history:', err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [slugStr, isOpen, setMessages]);
+
+  const handleClearHistory = useCallback(() => {
+    stop();
+    clearError();
+    setMessages([]);
+    if (slugStr) {
+      fetch('/api/ai/history', {
+        method: 'DELETE',
+        headers: { 'x-restaurant-slug': slugStr },
+      }).catch((err) => console.error('Failed to clear AI chat history:', err));
+    }
+  }, [stop, clearError, setMessages, slugStr]);
 
   useEffect(() => {
     if (slugStr && isOpen) {
@@ -408,11 +448,7 @@ export function AIAnalystWidget({
               {messages.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => {
-                    stop();
-                    clearError();
-                    setMessages([]);
-                  }}
+                  onClick={handleClearHistory}
                   title="Clear chat"
                   style={{
                     width: '32px',

@@ -8,6 +8,7 @@ import {
 } from 'ai';
 import { AIAccessControlService } from '@/modules/ai/security/ai-access-control.service';
 import { AIRepository } from '@/modules/ai/ai.repository';
+import { AIChatHistoryRepository } from '@/modules/ai/ai-chat-history.repository';
 import { getRestaurantContext } from '@/modules/ai/services/restaurant-context.service';
 import { createAnalystAgent } from '@/modules/ai/agent';
 import { routeQueryDomains } from '@/modules/ai/domain-router';
@@ -100,8 +101,15 @@ async function _POST(request: NextRequest) {
     }
 
     const restaurantId = auth.restaurantId;
+    const latestIncoming = messages[messages.length - 1];
+    if (latestIncoming) {
+      AIChatHistoryRepository.upsertMessage(restaurantId, latestIncoming).catch((err) =>
+        console.error('Failed to persist incoming AI chat message:', err)
+      );
+    }
 
     const stream = createUIMessageStream({
+      originalMessages: messages,
       execute: async ({ writer }) => {
         writer.write({
           type: 'data-status',
@@ -171,6 +179,15 @@ async function _POST(request: NextRequest) {
           sendStart: false,
         });
         writer.merge(agentStream);
+      },
+      onEnd: async ({ responseMessage }) => {
+        if (responseMessage) {
+          try {
+            await AIChatHistoryRepository.upsertMessage(restaurantId, responseMessage);
+          } catch (persistErr) {
+            console.error('Failed to persist assistant AI chat message:', persistErr);
+          }
+        }
       },
       onError: (err) => {
         const classified = classifyAIError(err);
