@@ -1145,6 +1145,12 @@ button .loader:after {
 }
 
 /* ===================== MODAL BACKDROP ===================== */
+html:has(.modal-backdrop, [aria-modal="true"], .ai-panel-backdrop.visible),
+body:has(.modal-backdrop, [aria-modal="true"], .ai-panel-backdrop.visible) {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1156,6 +1162,7 @@ button .loader:after {
   justify-content: center;
   padding: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .modal-sheet,
@@ -1167,6 +1174,7 @@ button .loader:after {
   padding: 24px;
   max-height: 90vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   animation: slideUp 0.3s ease forwards;
 }
 

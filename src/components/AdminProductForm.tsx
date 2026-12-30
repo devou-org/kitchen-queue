@@ -31,6 +31,7 @@ export default function AdminProductForm({ initialData, onSuccess, onCancel, isM
   const { slug } = useParams();
   const isEditing = !!initialData;
   const { restaurant } = useRestaurant();
+  const hasInventoryModule = restaurant?.modules?.INVENTORY === true;
   const showOnlineOrdering = restaurant?.modules?.ONLINE_ORDERING !== false;
   const isStandalone = restaurant?.selected_product === 'DIGITAL_MENU' ||
                        restaurant?.selected_product === 'QUEUE_MANAGEMENT' ||
@@ -82,8 +83,10 @@ export default function AdminProductForm({ initialData, onSuccess, onCancel, isM
     if (showCounters) {
       fetchCounters();
     }
-    fetchInventoryItems();
-  }, [showCounters]);
+    if (hasInventoryModule) {
+      fetchInventoryItems();
+    }
+  }, [showCounters, hasInventoryModule]);
 
   const fetchInventoryItems = async () => {
     try {
@@ -396,6 +399,11 @@ export default function AdminProductForm({ initialData, onSuccess, onCancel, isM
           if (!g.options || g.options.length === 0) {
             return toast.error(`Customization Group "${g.name}" must have at least one option`);
           }
+          const minSel = Math.max(0, Number(g.min_selection) || 0);
+          const maxSel = Math.max(1, Number(g.max_selection) || 1);
+          if (minSel > maxSel) {
+            return toast.error(`Group "${g.name}": Min Select (${minSel}) cannot be greater than Max Select (${maxSel})`);
+          }
           for (let j = 0; j < g.options.length; j++) {
             const opt = g.options[j];
             if (!opt.name.trim()) {
@@ -434,11 +442,19 @@ export default function AdminProductForm({ initialData, onSuccess, onCancel, isM
         stock_quantity: v.stock_quantity !== undefined && v.stock_quantity !== null && String(v.stock_quantity).trim() !== ''
           ? parseInt(String(v.stock_quantity))
           : null,
-        recipe_multiplier: v.recipe_multiplier !== undefined && v.recipe_multiplier !== null && !isNaN(Number(v.recipe_multiplier)) && Number(v.recipe_multiplier) > 0
-          ? Number(v.recipe_multiplier)
-          : 1.0,
-        inventory_item_id: v.inventory_item_id || null,
-        inventory_deduct_qty: v.inventory_deduct_qty ? Number(v.inventory_deduct_qty) : null,
+        ...(hasInventoryModule
+          ? {
+              recipe_multiplier:
+                v.recipe_multiplier !== undefined &&
+                v.recipe_multiplier !== null &&
+                !isNaN(Number(v.recipe_multiplier)) &&
+                Number(v.recipe_multiplier) > 0
+                  ? Number(v.recipe_multiplier)
+                  : 1.0,
+              inventory_item_id: v.inventory_item_id || null,
+              inventory_deduct_qty: v.inventory_deduct_qty ? Number(v.inventory_deduct_qty) : null,
+            }
+          : {}),
         is_default: Boolean(v.is_default),
       })) : [],
       customization_groups: hasCustomizations ? customizationGroups.map(g => ({
@@ -453,9 +469,13 @@ export default function AdminProductForm({ initialData, onSuccess, onCancel, isM
           stock_quantity: opt.stock_quantity !== undefined && opt.stock_quantity !== null && String(opt.stock_quantity).trim() !== ''
             ? parseInt(String(opt.stock_quantity))
             : null,
-          inventory_item_id: opt.inventory_item_id || null,
-          inventory_deduct_qty: opt.inventory_deduct_qty ? Number(opt.inventory_deduct_qty) : null,
-          inventory_unit: opt.inventory_unit || null,
+          ...(hasInventoryModule
+            ? {
+                inventory_item_id: opt.inventory_item_id || null,
+                inventory_deduct_qty: opt.inventory_deduct_qty ? Number(opt.inventory_deduct_qty) : null,
+                inventory_unit: opt.inventory_unit || null,
+              }
+            : {}),
           is_default: Boolean(opt.is_default),
         })),
       })) : [],
@@ -548,6 +568,9 @@ export default function AdminProductForm({ initialData, onSuccess, onCancel, isM
           color: #64748b;
           box-sizing: border-box;
         }
+        .variant-table-header.no-bom {
+          grid-template-columns: minmax(0, 1fr) 85px 80px 72px 28px;
+        }
         .variant-row {
           display: grid;
           grid-template-columns: minmax(0, 1fr) 85px 80px 80px 72px 28px;
@@ -557,6 +580,9 @@ export default function AdminProductForm({ initialData, onSuccess, onCancel, isM
           padding: 8px 10px;
           border-radius: 6px;
           box-sizing: border-box;
+        }
+        .variant-row.no-bom {
+          grid-template-columns: minmax(0, 1fr) 85px 80px 72px 28px;
         }
         .variant-cell-name { min-width: 0; }
         .variant-cell-price { min-width: 0; }
@@ -1333,11 +1359,13 @@ export default function AdminProductForm({ initialData, onSuccess, onCancel, isM
                     <div className="variant-scroll-wrapper" style={{ overflowX: 'auto', paddingBottom: '4px' }}>
                       <div className="variant-list-inner" style={{ minWidth: '480px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                         {/* Column Headers with exact matching widths and padding */}
-                        <div className="variant-table-header">
+                        <div className={`variant-table-header${hasInventoryModule ? '' : ' no-bom'}`}>
                           <span>Variant Name</span>
                           <span style={{ textAlign: 'left', paddingLeft: '4px' }}>Price (₹)</span>
                           <span style={{ textAlign: 'left', paddingLeft: '4px' }}>Stock</span>
-                          <span style={{ textAlign: 'left', paddingLeft: '4px' }} title="Recipe BOM scaling: e.g. 1.5x for Large, 0.7x for Small">BOM Scale</span>
+                          {hasInventoryModule && (
+                            <span style={{ textAlign: 'left', paddingLeft: '4px' }} title="Recipe BOM scaling: e.g. 1.5x for Large, 0.7x for Small">BOM Scale</span>
+                          )}
                           <span style={{ textAlign: 'center' }}>Default</span>
                           <span></span>
                         </div>
@@ -1345,7 +1373,7 @@ export default function AdminProductForm({ initialData, onSuccess, onCancel, isM
                         {variants.map((v, idx) => (
                           <div
                             key={v.id || idx}
-                            className="variant-row"
+                            className={`variant-row${hasInventoryModule ? '' : ' no-bom'}`}
                             style={{
                               border: v.is_default ? '1.5px solid #2563eb' : '1.5px solid #e2e8f0',
                             }}
@@ -1422,32 +1450,34 @@ export default function AdminProductForm({ initialData, onSuccess, onCancel, isM
                                 }}
                               />
                             </div>
-                            <div className="variant-cell-bom" style={{ position: 'relative', width: '100%', minWidth: 0 }}>
-                              <span style={{ position: 'absolute', right: '6px', top: '50%', transform: 'translateY(-50%)', fontSize: '11px', color: '#94a3b8', pointerEvents: 'none' }}>×</span>
-                              <input
-                                type="number"
-                                step="0.1"
-                                min="0.1"
-                                value={v.recipe_multiplier !== undefined && v.recipe_multiplier !== null ? v.recipe_multiplier : ''}
-                                onChange={(e) => {
-                                  const val = e.target.value === '' ? null : Math.max(0.1, parseFloat(e.target.value) || 1.0);
-                                  handleUpdateVariant(idx, 'recipe_multiplier' as any, val);
-                                }}
-                                placeholder="1.0"
-                                title="Recipe BOM Multiplier: scales raw ingredient consumption from base recipe (e.g. 1.5 for Large)"
-                                style={{
-                                  width: '100%',
-                                  minWidth: 0,
-                                  boxSizing: 'border-box',
-                                  padding: '6px 16px 6px 6px',
-                                  borderRadius: '6px',
-                                  border: '1px solid #cbd5e1',
-                                  fontSize: '12px',
-                                  color: '#0f172a',
-                                  outline: 'none',
-                                }}
-                              />
-                            </div>
+                            {hasInventoryModule && (
+                              <div className="variant-cell-bom" style={{ position: 'relative', width: '100%', minWidth: 0 }}>
+                                <span style={{ position: 'absolute', right: '6px', top: '50%', transform: 'translateY(-50%)', fontSize: '11px', color: '#94a3b8', pointerEvents: 'none' }}>×</span>
+                                <input
+                                  type="number"
+                                  step="0.1"
+                                  min="0.1"
+                                  value={v.recipe_multiplier !== undefined && v.recipe_multiplier !== null ? v.recipe_multiplier : ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value === '' ? null : Math.max(0.1, parseFloat(e.target.value) || 1.0);
+                                    handleUpdateVariant(idx, 'recipe_multiplier' as any, val);
+                                  }}
+                                  placeholder="1.0"
+                                  title="Recipe BOM Multiplier: scales raw ingredient consumption from base recipe (e.g. 1.5 for Large)"
+                                  style={{
+                                    width: '100%',
+                                    minWidth: 0,
+                                    boxSizing: 'border-box',
+                                    padding: '6px 16px 6px 6px',
+                                    borderRadius: '6px',
+                                    border: '1px solid #cbd5e1',
+                                    fontSize: '12px',
+                                    color: '#0f172a',
+                                    outline: 'none',
+                                  }}
+                                />
+                              </div>
+                            )}
                             <div className="variant-cell-default" style={{ width: '100%', minWidth: 0 }}>
                               <button
                                 type="button"
@@ -1654,8 +1684,15 @@ export default function AdminProductForm({ initialData, onSuccess, onCancel, isM
                               <input
                                 type="number"
                                 min="0"
+                                max={Math.max(1, Number(group.max_selection) || 1)}
                                 value={group.min_selection}
-                                onChange={(e) => handleUpdateGroup(gIdx, 'min_selection', parseInt(e.target.value) || 0)}
+                                onChange={(e) => {
+                                  const nextMin = Math.max(0, parseInt(e.target.value, 10) || 0);
+                                  handleUpdateGroup(gIdx, 'min_selection', nextMin);
+                                  if (nextMin > (Number(group.max_selection) || 1)) {
+                                    handleUpdateGroup(gIdx, 'max_selection', nextMin);
+                                  }
+                                }}
                                 style={{
                                   width: '65px',
                                   padding: '6px 8px',
@@ -1672,9 +1709,15 @@ export default function AdminProductForm({ initialData, onSuccess, onCancel, isM
                               </label>
                               <input
                                 type="number"
-                                min="1"
+                                min={Math.max(1, Number(group.min_selection) || 0)}
                                 value={group.max_selection}
-                                onChange={(e) => handleUpdateGroup(gIdx, 'max_selection', parseInt(e.target.value) || 1)}
+                                onChange={(e) => {
+                                  const nextMax = Math.max(1, parseInt(e.target.value, 10) || 1);
+                                  handleUpdateGroup(gIdx, 'max_selection', nextMax);
+                                  if ((Number(group.min_selection) || 0) > nextMax) {
+                                    handleUpdateGroup(gIdx, 'min_selection', nextMax);
+                                  }
+                                }}
                                 style={{
                                   width: '65px',
                                   padding: '6px 8px',
@@ -1833,7 +1876,7 @@ export default function AdminProductForm({ initialData, onSuccess, onCancel, isM
                               </div>
 
                               {/* Raw Material Inventory Link */}
-                              {inventoryItems.length > 0 && (
+                              {hasInventoryModule && inventoryItems.length > 0 && (
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11.5px', paddingTop: '2px', borderTop: opt.inventory_item_id ? '1px dashed #86efac' : 'none', flexWrap: 'wrap' }}>
                                   {opt.inventory_item_id ? (
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', flexWrap: 'wrap' }}>

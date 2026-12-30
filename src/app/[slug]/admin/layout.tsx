@@ -58,6 +58,78 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
   const showLoyalty = restaurant?.modules?.LOYALTY_PROGRAM === true;
   const showTables = showOrdering && restaurant?.modules?.TABLE_MANAGEMENT !== false;
 
+  // Lock background page scroll whenever any modal/popup/drawer overlay is open
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    let locked = false;
+    let prevHtmlOverflow = '';
+    let prevBodyOverflow = '';
+
+    const hasOpenModal = (): boolean => {
+      if (
+        document.querySelector(
+          '.modal-backdrop, [aria-modal="true"], [role="dialog"], .ai-panel-backdrop.visible'
+        )
+      ) {
+        return true;
+      }
+
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const candidates = document.querySelectorAll('body > div, main div, .admin-main div');
+      for (const el of candidates) {
+        if (!(el instanceof HTMLElement)) continue;
+        const style = window.getComputedStyle(el);
+        if (style.position !== 'fixed') continue;
+        if (style.display === 'none' || style.visibility === 'hidden' || style.pointerEvents === 'none') {
+          continue;
+        }
+        const z = parseInt(style.zIndex || '0', 10);
+        if (Number.isNaN(z) || z < 30) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width >= vw * 0.85 && rect.height >= vh * 0.85) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const syncScrollLock = () => {
+      const shouldLock = hasOpenModal();
+      if (shouldLock && !locked) {
+        prevHtmlOverflow = document.documentElement.style.overflow;
+        prevBodyOverflow = document.body.style.overflow;
+        document.documentElement.style.overflow = 'hidden';
+        document.body.style.overflow = 'hidden';
+        locked = true;
+      } else if (!shouldLock && locked) {
+        document.documentElement.style.overflow = prevHtmlOverflow;
+        document.body.style.overflow = prevBodyOverflow;
+        locked = false;
+      }
+    };
+
+    syncScrollLock();
+    const observer = new MutationObserver(() => {
+      syncScrollLock();
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'style', 'aria-modal', 'role'],
+    });
+
+    return () => {
+      observer.disconnect();
+      if (locked) {
+        document.documentElement.style.overflow = prevHtmlOverflow;
+        document.body.style.overflow = prevBodyOverflow;
+      }
+    };
+  }, [pathname]);
+
   useEffect(() => {
     // Check if token exists in cookie or localStorage
     const hasCookie = document.cookie.includes('admin_logged_in=1');
@@ -132,11 +204,15 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
   }, [pathname, slug, currentUser?.is_staff, router]);
 
   const isSuperAdminOrOwner = currentUser?.is_admin === true || (currentUser?.permissions && currentUser.permissions.includes('*'));
+  const hasAIPermission = Boolean(
+    isSuperAdminOrOwner ||
+    (Array.isArray(currentUser?.permissions) && currentUser.permissions.includes('ai'))
+  );
   const hasAIAccess = Boolean(
     !loading &&
     !resLoading &&
     currentUser &&
-    isSuperAdminOrOwner &&
+    hasAIPermission &&
     !isMaximized &&
     !pathname.includes('/admin/ai-analyst')
   );

@@ -190,12 +190,22 @@ export class AIAccessControlService {
       };
     }
 
+    const resolvedPermissions = admin.permissions || (admin.isAdmin ? ['*'] : []);
+    if (!hasModulePermission(resolvedPermissions, 'ai', Boolean(admin.isAdmin))) {
+      return {
+        errorResponse: NextResponse.json(
+          { success: false, error: 'Forbidden: AI Analyst permission is required' },
+          { status: 403 }
+        ),
+      };
+    }
+
     return {
       restaurantId: restaurant.id,
       restaurant: restaurant as Record<string, unknown>,
       userId: admin.userId,
       isAdmin: Boolean(admin.isAdmin),
-      permissions: admin.permissions || (admin.isAdmin ? ['*'] : []),
+      permissions: resolvedPermissions,
     };
   }
 
