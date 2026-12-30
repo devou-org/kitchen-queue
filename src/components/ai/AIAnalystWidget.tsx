@@ -138,11 +138,18 @@ export function AIAnalystWidget({
   const [historySearch, setHistorySearch] = useState('');
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const historyLoadedSlugRef = useRef<string | null>(null);
   const historyDropdownRef = useRef<HTMLDivElement>(null);
   const activeSessionIdRef = useRef<string>(activeSessionId);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [inputMessage]);
 
   useEffect(() => {
     activeSessionIdRef.current = activeSessionId;
@@ -1249,11 +1256,17 @@ export function AIAnalystWidget({
                   </div>
                 )}
 
-                <input
+                <textarea
                   ref={inputRef}
-                  type="text"
+                  rows={1}
                   value={inputMessage}
                   onChange={(e) => setInputMessage(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      handleSend();
+                    }
+                  }}
                   placeholder={
                     isVoiceListening
                       ? 'Listening (English)...'
@@ -1267,8 +1280,13 @@ export function AIAnalystWidget({
                     border: 'none',
                     background: 'transparent',
                     fontSize: '13.5px',
+                    lineHeight: 1.45,
                     outline: 'none',
                     color: '#0F172A',
+                    resize: 'none',
+                    maxHeight: '120px',
+                    overflowY: 'auto',
+                    fontFamily: 'inherit',
                   }}
                 />
 
