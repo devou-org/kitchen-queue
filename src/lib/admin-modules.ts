@@ -64,6 +64,13 @@ export const ADMIN_MODULES: AdminModuleDefinition[] = [
     iconName: 'BarChart3',
   },
   {
+    key: 'ai',
+    name: 'AI Analyst',
+    description: 'Access Qdine AI Business Analyst chat and insights',
+    pathSegment: 'ai-analyst',
+    iconName: 'WandSparkles',
+  },
+  {
     key: 'staff',
     name: 'Staff & Roles',
     description: 'Manage staff accounts, custom roles, and module permissions',

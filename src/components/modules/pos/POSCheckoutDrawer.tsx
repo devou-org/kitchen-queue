@@ -384,7 +384,7 @@ export function POSCheckoutDrawer({
       customer_name: orderForm.customer_name || (orderForm.order_type === 'TAKEAWAY' ? 'Takeaway Customer' : (orderForm.table_number ? `Table ${orderForm.table_number}` : 'Customer')),
       phone: orderForm.phone || '',
       table_number: orderForm.table_number || '',
-      order_type: orderForm.order_type || 'DINE_IN',
+      order_type: orderForm.order_type || 'TAKEAWAY',
       items,
       subtotal,
       gst_type: restaurant?.gst_type || 'NONE',
@@ -704,24 +704,29 @@ export function POSCheckoutDrawer({
     const cap = Number(targetTable.effective_capacity || targetTable.capacity) || 1;
     const check = checkTableAssignment(targetTable, 1, partyContext);
     const seated = check.occupiedSeats || 0;
-    const free = cap - seated;
-    return free > 0 ? free : cap;
+    return Math.max(0, cap - seated);
   };
 
-  // Dynamic Person Options based on selected table's combined capacity and max free seats
+  // Dynamic Person Options based on selected table's remaining free seats
   const personOptions = useMemo(() => {
     const selectedTable = resolveTable(orderForm.table_number);
-    const totalCapacity = selectedTable ? Number(selectedTable.effective_capacity || selectedTable.capacity) || 1 : 15;
-    const maxFree = selectedTable
-      ? getTableFreeSeats(selectedTable, {
-        phone: orderForm.phone,
-        customerName: orderForm.customer_name,
-      })
-      : 15;
+    if (!selectedTable) {
+      return Array.from({ length: 15 }, (_, i) => ({
+        value: String(i + 1),
+        label: `${i + 1} ${i === 0 ? 'Person' : 'Persons'}`,
+      }));
+    }
 
-    const limit = Math.max(totalCapacity, maxFree, 1);
+    const freeSeats = getTableFreeSeats(selectedTable, {
+      phone: orderForm.phone,
+      customerName: orderForm.customer_name,
+    });
 
-    return Array.from({ length: limit }, (_, i) => ({
+    if (freeSeats <= 0) {
+      return [{ value: '0', label: '0 Persons (Full)' }];
+    }
+
+    return Array.from({ length: freeSeats }, (_, i) => ({
       value: String(i + 1),
       label: `${i + 1} ${i === 0 ? 'Person' : 'Persons'}`,
     }));
@@ -729,22 +734,22 @@ export function POSCheckoutDrawer({
 
   const lastTableRef = useRef<string | null>(null);
 
-  // Ensure party_size is within table's capacity
+  // Ensure party_size matches remaining free seats when table is selected
   useEffect(() => {
     if (orderForm.table_number && tables.length > 0) {
       const selectedTable = resolveTable(orderForm.table_number);
 
       if (selectedTable) {
-        const totalCapacity = Number(selectedTable.effective_capacity || selectedTable.capacity) || 1;
-        const maxFree = getTableFreeSeats(selectedTable, {
+        const freeSeats = getTableFreeSeats(selectedTable, {
           phone: orderForm.phone,
           customerName: orderForm.customer_name,
         });
-        const limit = Math.max(totalCapacity, maxFree, 1);
-        if (!orderForm.party_size) {
-          setOrderForm((prev) => ({ ...prev, party_size: totalCapacity }));
-        } else if (orderForm.party_size > limit) {
-          setOrderForm((prev) => ({ ...prev, party_size: limit }));
+        if (freeSeats <= 0) {
+          if (orderForm.party_size !== 0) {
+            setOrderForm((prev) => ({ ...prev, party_size: 0 }));
+          }
+        } else if (!orderForm.party_size || orderForm.party_size > freeSeats) {
+          setOrderForm((prev) => ({ ...prev, party_size: freeSeats }));
         }
       }
     } else if (!orderForm.table_number) {
@@ -1451,7 +1456,7 @@ export function POSCheckoutDrawer({
 
             {!isTableDirected && (
               <OrderTypeSelector
-                value={(orderForm.order_type as OrderType) || 'DINE_IN'}
+                value={(orderForm.order_type as OrderType) || 'TAKEAWAY'}
                 onChange={(val) => {
                   const isTakeaway = val === 'TAKEAWAY';
                   setOrderForm((prev) => ({
@@ -1512,14 +1517,17 @@ export function POSCheckoutDrawer({
                         value={orderForm.table_number}
                         onChange={(selectedNum) => {
                           const matchedTable = resolveTable(selectedNum);
-                          const maxCap = matchedTable
-                            ? Number(matchedTable.effective_capacity || matchedTable.capacity) || 1
+                          const freeSeats = matchedTable
+                            ? getTableFreeSeats(matchedTable, {
+                                phone: orderForm.phone,
+                                customerName: orderForm.customer_name,
+                              })
                             : 1;
                           lastTableRef.current = selectedNum;
                           setOrderForm((prev) => ({
                             ...prev,
                             table_number: selectedNum,
-                            party_size: maxCap,
+                            party_size: freeSeats,
                           }));
                         }}
                         options={tableOptions}
@@ -1572,9 +1580,9 @@ export function POSCheckoutDrawer({
                       Persons *
                     </label>
                     <CustomSelect
-                      value={String(orderForm.party_size || 1)}
+                      value={String(orderForm.party_size ?? 1)}
                       onChange={(val) =>
-                        setOrderForm((prev) => ({ ...prev, party_size: parseInt(val, 10) || 1 }))
+                        setOrderForm((prev) => ({ ...prev, party_size: parseInt(val, 10) || 0 }))
                       }
                       options={personOptions}
                       direction="auto"
