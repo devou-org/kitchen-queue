@@ -36,12 +36,16 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `window.addEventListener('beforeinstallprompt', function(e) { e.preventDefault(); window.__deferredPWAInstallPrompt = e; window.dispatchEvent(new Event('pwa-prompt-ready')); }); window.addEventListener('appinstalled', function() { window.__deferredPWAInstallPrompt = null; window.__pwaInstalled = true; window.dispatchEvent(new Event('pwa-app-installed')); });`,
+          }}
+        />
+      </head>
       <body suppressHydrationWarning>
         <Script id="cleanup-legacy" strategy="afterInteractive">
           {`try { localStorage.removeItem('user_mobile'); localStorage.removeItem('user_data'); } catch(e) {}`}
-        </Script>
-        <Script id="capture-pwa-install" strategy="afterInteractive">
-          {`window.addEventListener('beforeinstallprompt', function(e) { e.preventDefault(); window.__deferredPWAInstallPrompt = e; window.dispatchEvent(new Event('pwa-prompt-ready')); }); window.addEventListener('appinstalled', function() { window.__deferredPWAInstallPrompt = null; window.__pwaInstalled = true; window.dispatchEvent(new Event('pwa-app-installed')); });`}
         </Script>
         <MicrosoftClarity />
         <NetworkDetector />

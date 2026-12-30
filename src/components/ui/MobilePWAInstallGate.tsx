@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from 'react';
 import { Download, CheckCircle2, Loader2, ExternalLink, X } from 'lucide-react';
-import toast from 'react-hot-toast';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -31,7 +30,6 @@ export function MobilePWAInstallGate({
   const [checked, setChecked] = useState(false);
   const [isMobileDevice, setIsMobileDevice] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installing, setInstalling] = useState(false);
   const [justInstalled, setJustInstalled] = useState(false);
@@ -54,7 +52,6 @@ export function MobilePWAInstallGate({
       (window.navigator as any).standalone === true ||
       document.referrer.includes('android-app://');
 
-    setIsIOS(iosDetected);
     setIsMobileDevice(mobileUA || narrowTouch);
     setIsStandalone(checkStandalone());
 
@@ -123,31 +120,21 @@ export function MobilePWAInstallGate({
 
   const handleInstallClick = async () => {
     const promptEvent = deferredPrompt || window.__deferredPWAInstallPrompt;
-    if (promptEvent) {
-      setInstalling(true);
-      try {
-        await promptEvent.prompt();
-        const choice = await promptEvent.userChoice;
-        if (choice.outcome === 'accepted') {
-          window.__deferredPWAInstallPrompt = null;
-          setDeferredPrompt(null);
-          setJustInstalled(true);
-        }
-      } catch {
-        // User dismissed or prompt failed
-      } finally {
-        setInstalling(false);
-      }
-      return;
-    }
+    if (!promptEvent) return;
 
-    // Informative fallback only when browser hasn't offered native prompt (e.g., iOS Safari or already installed)
-    if (isIOS) {
-      toast('In Safari, tap Share → "Add to Home Screen" to install.', { icon: '📲' });
-    } else if (isMobileDevice) {
-      toast('Tap browser menu (⋮) → "Install app", or open the installed app from your Home Screen.', { icon: '📲' });
-    } else {
-      toast('Click the install icon in your browser address bar (or menu → Install app).', { icon: '💻' });
+    setInstalling(true);
+    try {
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      if (choice.outcome === 'accepted') {
+        window.__deferredPWAInstallPrompt = null;
+        setDeferredPrompt(null);
+        setJustInstalled(true);
+      }
+    } catch {
+      // User dismissed or prompt failed
+    } finally {
+      setInstalling(false);
     }
   };
 
