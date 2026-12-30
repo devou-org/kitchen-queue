@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Download, CheckCircle2, Loader2, ExternalLink, X } from 'lucide-react';
+import { Download, Loader2, X, Share, PlusSquare, Smartphone } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -28,12 +28,12 @@ export function MobilePWAInstallGate({
   primaryColor = 'var(--primary, #971345)',
 }: MobilePWAInstallGateProps) {
   const [checked, setChecked] = useState(false);
-  const [isMobileDevice, setIsMobileDevice] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
+  const [isIOS, setIsIOS] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installing, setInstalling] = useState(false);
-  const [justInstalled, setJustInstalled] = useState(false);
-  const [dismissedOnDesktop, setDismissedOnDesktop] = useState(false);
+  const [isInstalled, setIsInstalled] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -42,9 +42,6 @@ export function MobilePWAInstallGate({
     const iosDetected =
       /iPhone|iPad|iPod/i.test(ua) ||
       (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const mobileUA =
-      /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua) || iosDetected;
-    const narrowTouch = window.matchMedia('(max-width: 768px) and (pointer: coarse)').matches;
 
     const checkStandalone = () =>
       window.matchMedia('(display-mode: standalone)').matches ||
@@ -52,7 +49,16 @@ export function MobilePWAInstallGate({
       (window.navigator as any).standalone === true ||
       document.referrer.includes('android-app://');
 
-    setIsMobileDevice(mobileUA || narrowTouch);
+    const storageKey = `qdine_pwa_installed_${window.location.pathname}`;
+    const savedInstalled = (() => {
+      try {
+        return localStorage.getItem(storageKey) === '1';
+      } catch {
+        return false;
+      }
+    })();
+
+    setIsIOS(iosDetected);
     setIsStandalone(checkStandalone());
 
     // Ensure a Service Worker is registered so Chrome/Edge/Android fire beforeinstallprompt
@@ -70,9 +76,25 @@ export function MobilePWAInstallGate({
     // Pick up any prompt captured before React hydration
     if (window.__deferredPWAInstallPrompt) {
       setDeferredPrompt(window.__deferredPWAInstallPrompt);
+      // If Chrome fired beforeinstallprompt, the app is NOT currently installed
+      try {
+        localStorage.removeItem(storageKey);
+      } catch {}
+    } else if (window.__pwaInstalled || savedInstalled) {
+      setIsInstalled(true);
     }
-    if (window.__pwaInstalled) {
-      setJustInstalled(true);
+
+    // Check installed related apps if supported by browser
+    const navAny = navigator as any;
+    if (typeof navAny.getInstalledRelatedApps === 'function') {
+      navAny
+        .getInstalledRelatedApps()
+        .then((apps: any[]) => {
+          if (Array.isArray(apps) && apps.length > 0) {
+            setIsInstalled(true);
+          }
+        })
+        .catch(() => {});
     }
 
     setChecked(true);
@@ -86,11 +108,16 @@ export function MobilePWAInstallGate({
       e.preventDefault();
       const promptEvent = e as BeforeInstallPromptEvent;
       window.__deferredPWAInstallPrompt = promptEvent;
+      setIsInstalled(false);
       setDeferredPrompt(promptEvent);
+      try {
+        localStorage.removeItem(storageKey);
+      } catch {}
     };
 
     const handlePromptReady = () => {
       if (window.__deferredPWAInstallPrompt) {
+        setIsInstalled(false);
         setDeferredPrompt(window.__deferredPWAInstallPrompt);
       }
     };
@@ -100,7 +127,10 @@ export function MobilePWAInstallGate({
       window.__pwaInstalled = true;
       setDeferredPrompt(null);
       setInstalling(false);
-      setJustInstalled(true);
+      setIsInstalled(true);
+      try {
+        localStorage.setItem(storageKey, '1');
+      } catch {}
     };
 
     standaloneQuery.addEventListener?.('change', handleDisplayModeChange);
@@ -129,7 +159,7 @@ export function MobilePWAInstallGate({
       if (choice.outcome === 'accepted') {
         window.__deferredPWAInstallPrompt = null;
         setDeferredPrompt(null);
-        setJustInstalled(true);
+        setIsInstalled(true);
       }
     } catch {
       // User dismissed or prompt failed
@@ -138,24 +168,42 @@ export function MobilePWAInstallGate({
     }
   };
 
-  // Mandatory on mobile browsers not running as an installed PWA; also shown as dismissible pop-up on PC
-  const isMandatoryMobileGate = checked && isMobileDevice && !isStandalone;
-  const showBanner = checked && !isStandalone && (isMandatoryMobileGate || !dismissedOnDesktop);
+  // Only show when NOT standalone, NOT installed, and NOT dismissed:
+  // - On Android / PC: only when browser offers native install (beforeinstallprompt), so already-installed devices never see it.
+  // - On iOS: show clear Add-to-Home-Screen instructions when opened in Safari/browser.
+  const canShowNativeInstall = Boolean(deferredPrompt);
+  const showBanner =
+    checked &&
+    !isStandalone &&
+    !isInstalled &&
+    !dismissed &&
+    (isIOS || canShowNativeInstall);
 
   return (
     <div style={{ position: 'relative', minHeight: '100dvh' }}>
       <style>{`
-        @keyframes qdinePwaPopIn {
+        @keyframes qdinePwaSlideIn {
           0% {
             opacity: 0;
-            transform: translate(-50%, -18px) scale(0.97);
+            transform: translate(-50%, -16px) scale(0.98);
           }
           100% {
             opacity: 1;
             transform: translate(-50%, 0) scale(1);
           }
         }
+        .qdine-pwa-install-btn {
+          transition: transform 0.16s ease, opacity 0.16s ease;
+        }
+        .qdine-pwa-install-btn:hover:not(:disabled) {
+          transform: translateY(-1px);
+          opacity: 0.94;
+        }
+        .qdine-pwa-install-btn:active:not(:disabled) {
+          transform: scale(0.97);
+        }
       `}</style>
+
       {showBanner && (
         <div
           style={{
@@ -167,7 +215,7 @@ export function MobilePWAInstallGate({
             width: 'calc(100% - 24px)',
             maxWidth: '440px',
             boxSizing: 'border-box',
-            animation: 'qdinePwaPopIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+            animation: 'qdinePwaSlideIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards',
           }}
         >
           <div
@@ -175,120 +223,91 @@ export function MobilePWAInstallGate({
               backgroundColor: 'var(--card, #FFFFFF)',
               border: `1px solid color-mix(in srgb, ${primaryColor} 28%, #E2E8F0)`,
               borderRadius: '14px',
-              padding: '10px 14px',
-              boxShadow: `0 8px 24px color-mix(in srgb, ${primaryColor} 14%, rgba(15, 23, 42, 0.08))`,
+              padding: '12px 14px',
+              boxShadow: `0 10px 26px color-mix(in srgb, ${primaryColor} 14%, rgba(15, 23, 42, 0.08))`,
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '12px',
+              flexDirection: 'column',
+              gap: isIOS ? '10px' : '0px',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '11px', minWidth: 0 }}>
-              <div
-                style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: '50%',
-                  backgroundColor: primaryColor,
-                  color: '#FFFFFF',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                {justInstalled ? <CheckCircle2 size={20} /> : <Download size={19} />}
-              </div>
-              <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '11px', minWidth: 0 }}>
                 <div
                   style={{
-                    fontSize: '14px',
-                    fontWeight: 800,
-                    color: '#0F172A',
-                    lineHeight: 1.25,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  {justInstalled ? `${restaurantName} Installed!` : `Install ${restaurantName} App`}
-                </div>
-                <div
-                  style={{
-                    fontSize: '11.5px',
-                    color: '#64748B',
-                    lineHeight: 1.3,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  {justInstalled
-                    ? `Open ${restaurantName} from Home Screen`
-                    : isMandatoryMobileGate
-                      ? 'Install as an app to continue'
-                      : 'Add to home screen for faster access'}
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-              {justInstalled ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    window.open(window.location.href, '_blank', 'noopener,noreferrer');
-                  }}
-                  style={{
-                    padding: '8px 14px',
-                    borderRadius: '9999px',
-                    border: 'none',
+                    width: '38px',
+                    height: '38px',
+                    borderRadius: '50%',
                     backgroundColor: primaryColor,
                     color: '#FFFFFF',
-                    fontSize: '12.5px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    flexShrink: 0,
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  <ExternalLink size={13} />
-                  Open App
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleInstallClick}
-                  disabled={installing}
-                  style={{
-                    padding: '8px 18px',
-                    borderRadius: '9999px',
-                    border: 'none',
-                    backgroundColor: primaryColor,
-                    color: '#FFFFFF',
-                    fontSize: '13px',
-                    fontWeight: 700,
-                    cursor: installing ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
+                    display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    gap: '6px',
                     flexShrink: 0,
-                    whiteSpace: 'nowrap',
                   }}
                 >
-                  {installing && <Loader2 size={14} className="animate-spin" />}
-                  {installing ? 'Installing...' : 'Install'}
-                </button>
-              )}
+                  <Download size={19} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: '14px',
+                      fontWeight: 800,
+                      color: '#0F172A',
+                      lineHeight: 1.25,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    Install {restaurantName} App
+                  </div>
+                  <div
+                    style={{
+                      fontSize: '11.5px',
+                      color: '#64748B',
+                      lineHeight: 1.3,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    Add to home screen for faster access
+                  </div>
+                </div>
+              </div>
 
-              {!isMandatoryMobileGate && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                {!isIOS && canShowNativeInstall && (
+                  <button
+                    type="button"
+                    className="qdine-pwa-install-btn"
+                    onClick={handleInstallClick}
+                    disabled={installing}
+                    style={{
+                      padding: '8px 18px',
+                      borderRadius: '9999px',
+                      border: 'none',
+                      backgroundColor: primaryColor,
+                      color: '#FFFFFF',
+                      fontSize: '13px',
+                      fontWeight: 700,
+                      cursor: installing ? 'not-allowed' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      flexShrink: 0,
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {installing && <Loader2 size={14} className="animate-spin" />}
+                    {installing ? 'Installing...' : 'Install'}
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={() => setDismissedOnDesktop(true)}
+                  onClick={() => setDismissed(true)}
                   aria-label="Dismiss install banner"
                   title="Dismiss"
                   style={{
@@ -307,23 +326,43 @@ export function MobilePWAInstallGate({
                 >
                   <X size={15} />
                 </button>
-              )}
+              </div>
             </div>
+
+            {/* Clear iOS Add-to-Home-Screen instructions */}
+            {isIOS && (
+              <div
+                style={{
+                  backgroundColor: '#F8FAFC',
+                  border: '1px solid #E2E8F0',
+                  borderRadius: '10px',
+                  padding: '10px 12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '7px',
+                  fontSize: '12px',
+                  color: '#475569',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Share size={14} style={{ color: primaryColor, flexShrink: 0 }} />
+                  <span>1. Tap the <strong>Share</strong> icon at the bottom of Safari.</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <PlusSquare size={14} style={{ color: primaryColor, flexShrink: 0 }} />
+                  <span>2. Scroll down and tap <strong>Add to Home Screen</strong>.</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Smartphone size={14} style={{ color: primaryColor, flexShrink: 0 }} />
+                  <span>3. Tap <strong>Add</strong> to install <strong>{restaurantName}</strong> on your iPhone.</span>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      <div
-        onSubmitCapture={(e) => {
-          if (isMandatoryMobileGate) {
-            e.preventDefault();
-            e.stopPropagation();
-            handleInstallClick();
-          }
-        }}
-      >
-        {children}
-      </div>
+      {children}
     </div>
   );
 }
