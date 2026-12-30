@@ -1,11 +1,18 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Download, CheckCircle2, Loader2, ExternalLink } from 'lucide-react';
+import { Download, CheckCircle2, Loader2, ExternalLink, X } from 'lucide-react';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+declare global {
+  interface Window {
+    __deferredPWAInstallPrompt?: BeforeInstallPromptEvent | null;
+    __pwaInstalled?: boolean;
+  }
 }
 
 interface MobilePWAInstallGateProps {
@@ -26,6 +33,7 @@ export function MobilePWAInstallGate({
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installing, setInstalling] = useState(false);
   const [justInstalled, setJustInstalled] = useState(false);
+  const [dismissedOnDesktop, setDismissedOnDesktop] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -46,6 +54,27 @@ export function MobilePWAInstallGate({
 
     setIsMobileDevice(mobileUA || narrowTouch);
     setIsStandalone(checkStandalone());
+
+    // Ensure a Service Worker is registered so Chrome/Edge/Android fire beforeinstallprompt
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => {
+          if (regs.length === 0) {
+            navigator.serviceWorker.register('/pwa-sw.js', { scope: '/' }).catch(() => {});
+          }
+        })
+        .catch(() => {});
+    }
+
+    // Pick up any prompt captured before React hydration
+    if (window.__deferredPWAInstallPrompt) {
+      setDeferredPrompt(window.__deferredPWAInstallPrompt);
+    }
+    if (window.__pwaInstalled) {
+      setJustInstalled(true);
+    }
+
     setChecked(true);
 
     const standaloneQuery = window.matchMedia('(display-mode: standalone)');
@@ -55,10 +84,20 @@ export function MobilePWAInstallGate({
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
+      const promptEvent = e as BeforeInstallPromptEvent;
+      window.__deferredPWAInstallPrompt = promptEvent;
+      setDeferredPrompt(promptEvent);
+    };
+
+    const handlePromptReady = () => {
+      if (window.__deferredPWAInstallPrompt) {
+        setDeferredPrompt(window.__deferredPWAInstallPrompt);
+      }
     };
 
     const handleAppInstalled = () => {
+      window.__deferredPWAInstallPrompt = null;
+      window.__pwaInstalled = true;
       setDeferredPrompt(null);
       setInstalling(false);
       setJustInstalled(true);
@@ -66,24 +105,31 @@ export function MobilePWAInstallGate({
 
     standaloneQuery.addEventListener?.('change', handleDisplayModeChange);
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('pwa-prompt-ready', handlePromptReady);
     window.addEventListener('appinstalled', handleAppInstalled);
+    window.addEventListener('pwa-app-installed', handleAppInstalled);
 
     return () => {
       standaloneQuery.removeEventListener?.('change', handleDisplayModeChange);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('pwa-prompt-ready', handlePromptReady);
       window.removeEventListener('appinstalled', handleAppInstalled);
+      window.removeEventListener('pwa-app-installed', handleAppInstalled);
     };
   }, []);
 
   const handleInstallClick = async () => {
-    if (!deferredPrompt) return;
+    const promptEvent = deferredPrompt || window.__deferredPWAInstallPrompt;
+    if (!promptEvent) return;
+
     setInstalling(true);
     try {
-      await deferredPrompt.prompt();
-      const choice = await deferredPrompt.userChoice;
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
       if (choice.outcome === 'accepted') {
-        setJustInstalled(true);
+        window.__deferredPWAInstallPrompt = null;
         setDeferredPrompt(null);
+        setJustInstalled(true);
       }
     } catch {
       // User dismissed or prompt failed
@@ -92,23 +138,36 @@ export function MobilePWAInstallGate({
     }
   };
 
-  // Mandatory only on mobile browsers not yet running as an installed PWA
+  // Mandatory on mobile browsers not running as an installed PWA; also shown as dismissible pop-up on PC
   const isMandatoryMobileGate = checked && isMobileDevice && !isStandalone;
-  const showBanner = isMandatoryMobileGate || (checked && !isStandalone && Boolean(deferredPrompt));
+  const showBanner = checked && !isStandalone && (isMandatoryMobileGate || !dismissedOnDesktop);
 
   return (
     <div style={{ position: 'relative', minHeight: '100dvh' }}>
+      <style>{`
+        @keyframes qdinePwaPopIn {
+          0% {
+            opacity: 0;
+            transform: translate(-50%, -18px) scale(0.97);
+          }
+          100% {
+            opacity: 1;
+            transform: translate(-50%, 0) scale(1);
+          }
+        }
+      `}</style>
       {showBanner && (
         <div
           style={{
             position: 'fixed',
-            top: '12px',
+            top: '14px',
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 1000,
             width: 'calc(100% - 24px)',
             maxWidth: '440px',
             boxSizing: 'border-box',
+            animation: 'qdinePwaPopIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards',
           }}
         >
           <div
@@ -173,72 +232,93 @@ export function MobilePWAInstallGate({
               </div>
             </div>
 
-            {justInstalled ? (
-              <button
-                type="button"
-                onClick={() => {
-                  window.open(window.location.href, '_blank', 'noopener,noreferrer');
-                }}
-                style={{
-                  padding: '8px 14px',
-                  borderRadius: '9999px',
-                  border: 'none',
-                  backgroundColor: primaryColor,
-                  color: '#FFFFFF',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  flexShrink: 0,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <ExternalLink size={13} />
-                Open App
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleInstallClick}
-                disabled={installing}
-                style={{
-                  padding: '8px 18px',
-                  borderRadius: '9999px',
-                  border: 'none',
-                  backgroundColor: primaryColor,
-                  color: '#FFFFFF',
-                  fontSize: '13px',
-                  fontWeight: 700,
-                  cursor: installing ? 'not-allowed' : 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '6px',
-                  flexShrink: 0,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {installing && <Loader2 size={14} className="animate-spin" />}
-                {installing ? 'Installing...' : 'Install'}
-              </button>
-            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+              {justInstalled ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.open(window.location.href, '_blank', 'noopener,noreferrer');
+                  }}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: '9999px',
+                    border: 'none',
+                    backgroundColor: primaryColor,
+                    color: '#FFFFFF',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    flexShrink: 0,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  <ExternalLink size={13} />
+                  Open App
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleInstallClick}
+                  disabled={installing}
+                  style={{
+                    padding: '8px 18px',
+                    borderRadius: '9999px',
+                    border: 'none',
+                    backgroundColor: primaryColor,
+                    color: '#FFFFFF',
+                    fontSize: '13px',
+                    fontWeight: 700,
+                    cursor: installing ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    flexShrink: 0,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {installing && <Loader2 size={14} className="animate-spin" />}
+                  {installing ? 'Installing...' : 'Install'}
+                </button>
+              )}
+
+              {!isMandatoryMobileGate && (
+                <button
+                  type="button"
+                  onClick={() => setDismissedOnDesktop(true)}
+                  aria-label="Dismiss install banner"
+                  title="Dismiss"
+                  style={{
+                    width: '28px',
+                    height: '28px',
+                    borderRadius: '50%',
+                    border: 'none',
+                    backgroundColor: 'transparent',
+                    color: '#94A3B8',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
 
       <div
-        style={{
-          paddingTop: showBanner ? '56px' : 0,
-        }}
         onSubmitCapture={(e) => {
           if (isMandatoryMobileGate) {
             e.preventDefault();
             e.stopPropagation();
-            if (deferredPrompt) {
-              handleInstallClick();
-            }
+            handleInstallClick();
           }
         }}
       >
