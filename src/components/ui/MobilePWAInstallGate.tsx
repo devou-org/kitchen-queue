@@ -346,7 +346,7 @@ export function MobilePWAInstallGate({
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Share size={14} style={{ color: primaryColor, flexShrink: 0 }} />
-                  <span>1. Tap the <strong>Share</strong> icon at the bottom of Safari.</span>
+                  <span>1. Tap the <strong>Share</strong> icon and click on <strong>View More</strong>.</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <PlusSquare size={14} style={{ color: primaryColor, flexShrink: 0 }} />
@@ -354,7 +354,7 @@ export function MobilePWAInstallGate({
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <Smartphone size={14} style={{ color: primaryColor, flexShrink: 0 }} />
-                  <span>3. Tap <strong>Add</strong> to install <strong>{restaurantName}</strong> on your iPhone.</span>
+                  <span>3. Tap <strong>Add</strong> and install <strong>{restaurantName}</strong> on iOS.</span>
                 </div>
               </div>
             )}
