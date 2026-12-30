@@ -152,40 +152,74 @@ async function handleRBAC(request: NextRequest, slug: string, subPath: string) {
   return null;
 }
 
+const PROXY_MODULE_CACHE_TTL_MS = 60_000;
+const proxyModulesCache = new Map<string, { modules: Record<string, boolean>; expiresAt: number }>();
+const proxyModulesInFlight = new Map<string, Promise<Record<string, boolean> | null>>();
+
+async function getRestaurantModulesCached(
+  baseUrl: string,
+  slug: string
+): Promise<Record<string, boolean> | null> {
+  const now = Date.now();
+  const hit = proxyModulesCache.get(slug);
+  if (hit && hit.expiresAt > now) {
+    return hit.modules;
+  }
+
+  const existing = proxyModulesInFlight.get(slug);
+  if (existing) {
+    return existing;
+  }
+
+  const pending = fetch(`${baseUrl}/api/restaurant`, {
+    headers: { 'x-restaurant-slug': slug },
+    cache: 'no-store',
+  })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (data?.success && data?.data?.modules) {
+        proxyModulesCache.set(slug, {
+          modules: data.data.modules as Record<string, boolean>,
+          expiresAt: Date.now() + PROXY_MODULE_CACHE_TTL_MS,
+        });
+        return data.data.modules as Record<string, boolean>;
+      }
+      return null;
+    })
+    .finally(() => {
+      if (proxyModulesInFlight.get(slug) === pending) {
+        proxyModulesInFlight.delete(slug);
+      }
+    });
+
+  proxyModulesInFlight.set(slug, pending);
+  return pending;
+}
+
 async function handleModulePermissions(request: NextRequest, slug: string, subPath: string) {
   // Determine if the route falls under any module rules
   const requiredModule = MODULE_RULES.find(rule => subPath.startsWith(rule.pathPrefix))?.module;
 
   if (requiredModule) {
     try {
-      // Fetch restaurant configuration from our API
       // Use request.nextUrl.origin to query the active instance instead of hardcoded external env
       let baseUrl = request.nextUrl.origin;
       if (baseUrl.startsWith('https://localhost') || baseUrl.startsWith('https://127.0.0.1')) {
         baseUrl = baseUrl.replace('https://', 'http://');
       }
-      
-      const res = await fetch(`${baseUrl}/api/restaurant`, {
-        headers: { 'x-restaurant-slug': slug },
-        cache: 'no-store',
-      });
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.data && data.data.modules) {
-          const isEnabled = data.data.modules[requiredModule] === true;
-          if (!isEnabled) {
-            // Module is disabled, redirect to a safe route (menu is usually safe)
-            // If the disabled module IS the menu, we could redirect to a dedicated 403/unavailable page
-            // Module is disabled, redirect to a safe route
-            if (subPath.startsWith('/admin')) {
-              return NextResponse.redirect(new URL(`/${slug}/admin/products`, request.url));
-            }
-            if (requiredModule === 'DIGITAL_MENU') {
-              return NextResponse.rewrite(new URL('/404', request.url)); // Next.js default 404
-            }
-            return NextResponse.redirect(new URL(`/${slug}/menu`, request.url));
+      const modules = await getRestaurantModulesCached(baseUrl, slug);
+      if (modules) {
+        const isEnabled = modules[requiredModule] === true;
+        if (!isEnabled) {
+          if (subPath.startsWith('/admin')) {
+            return NextResponse.redirect(new URL(`/${slug}/admin/products`, request.url));
           }
+          if (requiredModule === 'DIGITAL_MENU') {
+            return NextResponse.rewrite(new URL('/404', request.url)); // Next.js default 404
+          }
+          return NextResponse.redirect(new URL(`/${slug}/menu`, request.url));
         }
       }
     } catch (e) {
