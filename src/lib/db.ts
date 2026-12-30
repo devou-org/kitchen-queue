@@ -97,28 +97,6 @@ async function runAutoMigration(sqlConnection: any) {
           updated_at = CURRENT_TIMESTAMP;
     `;
     await sqlConnection`
-      CREATE TABLE IF NOT EXISTS ai_chat_sessions (
-          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-          restaurant_id UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
-          title VARCHAR(255) NOT NULL DEFAULT 'Business Analysis Chat',
-          created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-          updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-      );
-    `;
-    await sqlConnection`
-      CREATE TABLE IF NOT EXISTS ai_chat_messages (
-          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-          session_id UUID NOT NULL REFERENCES ai_chat_sessions(id) ON DELETE CASCADE,
-          restaurant_id UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
-          role VARCHAR(20) NOT NULL,
-          content TEXT NOT NULL,
-          tool_calls JSONB NULL,
-          tool_results JSONB NULL,
-          tokens_used INTEGER DEFAULT 0,
-          created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
-      );
-    `;
-    await sqlConnection`
       CREATE TABLE IF NOT EXISTS restaurant_tables (
           id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           restaurant_id UUID NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,

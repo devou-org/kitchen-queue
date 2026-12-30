@@ -14,12 +14,13 @@
     "lint": "eslint",
     "migrate:bill-printer": "node scripts/run_migration_bill_printer.js",
     "migrate:bill-footer": "node scripts/run_migration_bill_footer.js",
-    "migrate:menu-order-timer": "node scripts/run_migration_products_and_order_timer.js"
+    "migrate:ai-cleanup": "node scripts/run_migration_drop_unused_ai_tables.js"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.149",
+    "@ai-sdk/react": "^4.0.216",
     "@ducanh2912/next-pwa": "^10.2.9",
-    "@langchain/core": "^1.5.1",
-    "@langchain/langgraph": "^1.7.6",
+    "ai": "^7.1.20",
     "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
@@ -43,7 +44,8 @@
     "recharts": "^3.8.1",
     "socket.io-client": "^4.8.3",
     "winston": "^3.19.0",
-    "winston-loki": "^6.1.7"
+    "winston-loki": "^6.1.7",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

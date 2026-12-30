@@ -1,4 +1,6 @@
 import { pool } from '@/lib/db';
+import { logger } from '@/lib/logger';
+import { getOrSetCache, invalidateCache } from './cache/ttl-cache';
 
 export interface GeminiConfig {
   id: string;
@@ -40,37 +42,38 @@ export class AIRepository {
    * Fetches the active global Gemini configuration.
    */
   static async getGlobalConfig(): Promise<GeminiConfig> {
-    const res = await pool.query(`
-      SELECT id, model, rpm_limit, tpm_limit, rpd_limit, max_output_tokens, tokens_per_credit, is_enabled
-      FROM gemini_config
-      LIMIT 1
-    `);
+    return getOrSetCache('ai:global_config', 60_000, async () => {
+      const res = await pool.query(`
+        SELECT id, model, rpm_limit, tpm_limit, rpd_limit, max_output_tokens, tokens_per_credit, is_enabled
+        FROM gemini_config
+        LIMIT 1
+      `);
 
-    if (res.rows.length === 0) {
-      // Fallback default if missing
+      if (res.rows.length === 0) {
+        return {
+          id: '',
+          model: 'gemini-3.5-flash-lite',
+          rpm_limit: 15,
+          tpm_limit: 200000,
+          rpd_limit: 1500,
+          max_output_tokens: 2000,
+          tokens_per_credit: 2000,
+          is_enabled: true
+        };
+      }
+
+      const row = res.rows[0];
       return {
-        id: '',
-        model: 'gemini-3.5-flash-lite',
-        rpm_limit: 15,
-        tpm_limit: 200000,
-        rpd_limit: 1500,
-        max_output_tokens: 2000,
-        tokens_per_credit: 2000,
-        is_enabled: true
+        id: row.id,
+        model: row.model,
+        rpm_limit: parseInt(row.rpm_limit, 10),
+        tpm_limit: parseInt(row.tpm_limit, 10),
+        rpd_limit: parseInt(row.rpd_limit, 10),
+        max_output_tokens: parseInt(row.max_output_tokens, 10),
+        tokens_per_credit: parseInt(row.tokens_per_credit || '2000', 10),
+        is_enabled: row.is_enabled
       };
-    }
-
-    const row = res.rows[0];
-    return {
-      id: row.id,
-      model: row.model,
-      rpm_limit: parseInt(row.rpm_limit, 10),
-      tpm_limit: parseInt(row.tpm_limit, 10),
-      rpd_limit: parseInt(row.rpd_limit, 10),
-      max_output_tokens: parseInt(row.max_output_tokens, 10),
-      tokens_per_credit: parseInt(row.tokens_per_credit || '2000', 10),
-      is_enabled: row.is_enabled
-    };
+    });
   }
 
   /**
@@ -262,6 +265,7 @@ export class AIRepository {
     requestType: string;
     model: string;
     inputTokens: number;
+    cachedInputTokens?: number;
     outputTokens: number;
     totalTokens: number;
     status: 'SUCCESS' | 'ERROR' | 'REJECTED';
@@ -274,6 +278,7 @@ export class AIRepository {
       requestType,
       model,
       inputTokens,
+      cachedInputTokens = 0,
       outputTokens,
       totalTokens,
       status,
@@ -281,6 +286,22 @@ export class AIRepository {
       errorMessage,
       responseTimeMs
     } = params;
+
+    const uncachedInputTokens = Math.max(0, inputTokens - cachedInputTokens);
+    const cacheHitPct = inputTokens > 0 ? Math.round((cachedInputTokens / inputTokens) * 1000) / 10 : 0;
+    logger.info('ai usage', {
+      restaurantId: restaurantId || null,
+      requestType,
+      model,
+      inputTokens,
+      cachedInputTokens,
+      uncachedInputTokens,
+      cacheHitPct,
+      outputTokens,
+      totalTokens,
+      status,
+      durationMs: responseTimeMs ?? 0,
+    });
 
     const client = await pool.connect();
     try {
@@ -354,17 +375,22 @@ export class AIRepository {
         );
       }
 
-      // 3. Keep gemini_daily_usage tokens in sync with actual total tokens logged today
+      // 3. Keep gemini_daily_usage request_count & tokens in sync with actual usage logged today
       const todayStr = new Date().toISOString().split('T')[0];
       await client.query(
-        `UPDATE gemini_daily_usage
-         SET input_tokens = (
-           SELECT COALESCE(SUM(total_tokens), 0)::bigint
-           FROM gemini_usage
-           WHERE created_at >= CURRENT_DATE
-         ),
-         updated_at = CURRENT_TIMESTAMP
-         WHERE usage_date = $1`,
+        `INSERT INTO gemini_daily_usage (usage_date, request_count, input_tokens, is_enabled)
+         SELECT
+           $1::date,
+           COUNT(*)::int,
+           COALESCE(SUM(total_tokens), 0)::bigint,
+           true
+         FROM gemini_usage
+         WHERE created_at >= CURRENT_DATE
+         ON CONFLICT (usage_date)
+         DO UPDATE SET
+           request_count = EXCLUDED.request_count,
+           input_tokens = EXCLUDED.input_tokens,
+           updated_at = CURRENT_TIMESTAMP`,
         [todayStr]
       );
 
@@ -385,22 +411,34 @@ export class AIRepository {
 
     const config = await this.getGlobalConfig();
 
-    const dailyRes = await pool.query(
-      `SELECT * FROM gemini_daily_usage WHERE usage_date = $1 LIMIT 1`,
-      [todayStr]
-    );
+    const [dailyRes, todayTotalsRes] = await Promise.all([
+      pool.query(
+        `SELECT * FROM gemini_daily_usage WHERE usage_date = $1 LIMIT 1`,
+        [todayStr]
+      ),
+      pool.query(
+        `SELECT
+           COUNT(*)::int AS request_count,
+           COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens
+         FROM gemini_usage
+         WHERE created_at >= CURRENT_DATE`
+      ),
+    ]);
+
+    const liveRequests = Number(todayTotalsRes.rows[0]?.request_count ?? 0);
+    const liveTokens = Number(todayTotalsRes.rows[0]?.total_tokens ?? 0);
 
     const dailyUsage = dailyRes.rows.length > 0 ? {
       usage_date: todayStr,
-      request_count: parseInt(dailyRes.rows[0].request_count, 10),
-      input_tokens: parseInt(dailyRes.rows[0].input_tokens, 10),
+      request_count: Math.max(parseInt(dailyRes.rows[0].request_count, 10) || 0, liveRequests),
+      input_tokens: Math.max(parseInt(dailyRes.rows[0].input_tokens, 10) || 0, liveTokens),
       is_enabled: dailyRes.rows[0].is_enabled,
       disabled_reason: dailyRes.rows[0].disabled_reason,
       disabled_at: dailyRes.rows[0].disabled_at
     } : {
       usage_date: todayStr,
-      request_count: 0,
-      input_tokens: 0,
+      request_count: liveRequests,
+      input_tokens: liveTokens,
       is_enabled: config.is_enabled,
       disabled_reason: null,
       disabled_at: null
@@ -458,21 +496,33 @@ export class AIRepository {
   /**
    * Gets AI credits stats for a specific restaurant for current month (or creates current month record if missing)
    */
-  static async getRestaurantAICredits(restaurantId: string) {
+  static async getRestaurantAICredits(
+    restaurantId: string,
+    options?: {
+      globalConfig?: GeminiConfig;
+      restaurant?: Record<string, unknown>;
+    }
+  ) {
     const now = new Date();
     const periodStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-    // Get config tokens per credit
-    const config = await this.getGlobalConfig();
+    // Reuse passed globalConfig (cached 60s) or fetch it
+    const config = options?.globalConfig ?? (await this.getGlobalConfig());
     const tokensPerCredit = config.tokens_per_credit || 2000;
 
-    // Get restaurant allocation
-    const restRes = await pool.query(
-      `SELECT monthly_ai_credits, custom_ai_credits FROM restaurants WHERE id = $1`,
-      [restaurantId]
-    );
-    const rRow = restRes.rows[0];
-    const allocatedCredits = rRow ? (rRow.custom_ai_credits ?? rRow.monthly_ai_credits ?? 10) : 10;
+    // Reuse restaurant allocation if already loaded on auth.restaurant, otherwise query
+    let allocatedCredits = 10;
+    const preRest = options?.restaurant;
+    if (preRest && ('custom_ai_credits' in preRest || 'monthly_ai_credits' in preRest)) {
+      allocatedCredits = Number(preRest.custom_ai_credits ?? preRest.monthly_ai_credits ?? 10);
+    } else {
+      const restRes = await pool.query(
+        `SELECT monthly_ai_credits, custom_ai_credits FROM restaurants WHERE id = $1`,
+        [restaurantId]
+      );
+      const rRow = restRes.rows[0];
+      allocatedCredits = rRow ? (rRow.custom_ai_credits ?? rRow.monthly_ai_credits ?? 10) : 10;
+    }
 
     // Fetch or calculate usage for current month
     const creditRes = await pool.query(
@@ -559,6 +609,7 @@ export class AIRepository {
       );
     }
 
+    invalidateCache('ai:global_config');
     return this.getGlobalConfig();
   }
 }

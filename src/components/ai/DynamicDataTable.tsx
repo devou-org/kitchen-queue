@@ -2,7 +2,13 @@
 
 import React, { useState, useMemo } from 'react';
 import { ArrowUpDown, Search, ChevronLeft, ChevronRight } from 'lucide-react';
-import type { AITableColumn } from '@/modules/ai/ui/ai-ui-builder';
+
+export interface AITableColumn {
+  key: string;
+  label: string;
+  format?: 'text' | 'currency' | 'number' | 'percent' | 'date' | 'badge';
+  align?: 'left' | 'right' | 'center';
+}
 
 function formatCell(val: any, format?: AITableColumn['format']) {
   if (val === null || val === undefined || val === '') return '—';

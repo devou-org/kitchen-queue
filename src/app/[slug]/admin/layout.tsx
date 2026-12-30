@@ -1,14 +1,15 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { useRouter, usePathname, useParams } from 'next/navigation';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { authService } from '@/app/services/auth.api';
-import { ClipboardList, Wallet, UtensilsCrossed, Box, Settings, Receipt, Users, AlertTriangle, Sparkles, Bot, LayoutGrid, Boxes, Store, BarChart3, LogOut, PanelLeftClose, PanelLeftOpen, Gift, Landmark } from 'lucide-react';
+import { ClipboardList, Wallet, UtensilsCrossed, Box, Settings, Receipt, Users, AlertTriangle, Sparkles, WandSparkles, Bot, LayoutGrid, Boxes, Store, BarChart3, LogOut, PanelLeftClose, PanelLeftOpen, Gift, Landmark } from 'lucide-react';
 
 import { useRestaurant } from '@/hooks/useRestaurant';
 import { ServiceToggle } from '@/components/ServiceToggle';
 import { AIAnalystWidget } from '@/components/ai/AIAnalystWidget';
+import { AICoachMark, getAICoachMarkStorageKey, persistCoachMarkSeen } from '@/components/ai/AICoachMark';
 import { AdminLayoutProvider, useAdminLayout } from '@/context/AdminLayoutContext';
 import { LogoutConfirmModal } from '@/components/ui/LogoutConfirmModal';
 import { PrintStationListener } from '@/components/PrintStationListener';
@@ -23,6 +24,9 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [isAiWidgetOpen, setIsAiWidgetOpen] = useState(false);
+  const [queuedAiPrompt, setQueuedAiPrompt] = useState<string | null>(null);
+  const askAiButtonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     try {
@@ -53,6 +57,78 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
   const showFinance = restaurant?.modules?.FINANCE_MANAGEMENT === true;
   const showLoyalty = restaurant?.modules?.LOYALTY_PROGRAM === true;
   const showTables = showOrdering && restaurant?.modules?.TABLE_MANAGEMENT !== false;
+
+  // Lock background page scroll whenever any modal/popup/drawer overlay is open
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    let locked = false;
+    let prevHtmlOverflow = '';
+    let prevBodyOverflow = '';
+
+    const hasOpenModal = (): boolean => {
+      if (
+        document.querySelector(
+          '.modal-backdrop, [aria-modal="true"], [role="dialog"], .ai-panel-backdrop.visible'
+        )
+      ) {
+        return true;
+      }
+
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const candidates = document.querySelectorAll('body > div, main div, .admin-main div');
+      for (const el of candidates) {
+        if (!(el instanceof HTMLElement)) continue;
+        const style = window.getComputedStyle(el);
+        if (style.position !== 'fixed') continue;
+        if (style.display === 'none' || style.visibility === 'hidden' || style.pointerEvents === 'none') {
+          continue;
+        }
+        const z = parseInt(style.zIndex || '0', 10);
+        if (Number.isNaN(z) || z < 30) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width >= vw * 0.85 && rect.height >= vh * 0.85) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const syncScrollLock = () => {
+      const shouldLock = hasOpenModal();
+      if (shouldLock && !locked) {
+        prevHtmlOverflow = document.documentElement.style.overflow;
+        prevBodyOverflow = document.body.style.overflow;
+        document.documentElement.style.overflow = 'hidden';
+        document.body.style.overflow = 'hidden';
+        locked = true;
+      } else if (!shouldLock && locked) {
+        document.documentElement.style.overflow = prevHtmlOverflow;
+        document.body.style.overflow = prevBodyOverflow;
+        locked = false;
+      }
+    };
+
+    syncScrollLock();
+    const observer = new MutationObserver(() => {
+      syncScrollLock();
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'style', 'aria-modal', 'role'],
+    });
+
+    return () => {
+      observer.disconnect();
+      if (locked) {
+        document.documentElement.style.overflow = prevHtmlOverflow;
+        document.body.style.overflow = prevBodyOverflow;
+      }
+    };
+  }, [pathname]);
 
   useEffect(() => {
     // Check if token exists in cookie or localStorage
@@ -128,6 +204,51 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
   }, [pathname, slug, currentUser?.is_staff, router]);
 
   const isSuperAdminOrOwner = currentUser?.is_admin === true || (currentUser?.permissions && currentUser.permissions.includes('*'));
+  const hasAIPermission = Boolean(
+    isSuperAdminOrOwner ||
+    (Array.isArray(currentUser?.permissions) && currentUser.permissions.includes('ai'))
+  );
+  const hasAIAccess = Boolean(
+    !loading &&
+    !resLoading &&
+    currentUser &&
+    hasAIPermission &&
+    !isMaximized &&
+    !pathname.includes('/admin/ai-analyst')
+  );
+  const coachMarkUserKey = currentUser?.id || currentUser?.userId || currentUser?.email;
+
+  const handleAiOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      setIsAiWidgetOpen(nextOpen);
+      if (nextOpen) {
+        persistCoachMarkSeen(getAICoachMarkStorageKey(coachMarkUserKey));
+      }
+    },
+    [coachMarkUserKey]
+  );
+
+  const handleTryAiFromCoachMark = useCallback(
+    (examplePrompt?: string) => {
+      if (examplePrompt) {
+        setQueuedAiPrompt(examplePrompt);
+      }
+      handleAiOpenChange(true);
+    },
+    [handleAiOpenChange]
+  );
+
+  useEffect(() => {
+    if (!hasAIAccess) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        handleAiOpenChange(!isAiWidgetOpen);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hasAIAccess, isAiWidgetOpen, handleAiOpenChange]);
 
   const allNavLinks = [
     ...(showOrdering ? [{ key: 'pos', name: 'POS', href: `/${slug}/admin/pos`, icon: <Store size={20} strokeWidth={2.5} /> }] : []),
@@ -236,13 +357,9 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
     }
   }, [restaurant, resLoading, pathname, router, slug, showOrdering, showQueue, refresh]);
 
-  // If on login page, render children without sidebar (manifest is injected via admin/login/layout.tsx metadata)
+  // If on login page, render children without sidebar
   if (pathname === `/${slug}/admin/login`) {
-    return (
-      <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
-        {children}
-      </div>
-    );
+    return <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>{children}</div>;
   }
 
   // If loading auth or restaurant data, show centered loader
@@ -512,6 +629,68 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
               </Link>
             );
           })}
+          {hasAIAccess && (
+            <button
+              ref={askAiButtonRef}
+              type="button"
+              onClick={() => {
+                setSidebarOpen(false);
+                handleAiOpenChange(true);
+              }}
+              title="Ask AI (⌘K)"
+              aria-label="Ask AI"
+              aria-expanded={isAiWidgetOpen}
+              style={{
+                width: isCollapsed ? '44px' : 'calc(100% - 24px)',
+                height: '40px',
+                margin: isCollapsed ? '8px auto 0' : '10px 12px 0',
+                padding: isCollapsed ? '0' : '0 14px',
+                borderRadius: '9999px',
+                border: `2px solid ${restaurant?.primary_color || 'var(--primary, #059669)'}`,
+                background: '#FFFFFF',
+                color: '#0F172A',
+                cursor: 'pointer',
+                boxShadow: '0 4px 14px rgba(15, 23, 42, 0.08)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: isCollapsed ? 'center' : 'space-between',
+                gap: '8px',
+                fontSize: '13.5px',
+                fontWeight: 700,
+                transition: 'transform 0.15s ease, box-shadow 0.15s ease',
+              }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
+                <WandSparkles
+                  size={16}
+                  color={restaurant?.primary_color || '#059669'}
+                  style={{ flexShrink: 0 }}
+                />
+                {!isCollapsed && (
+                  <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    Ask AI
+                  </span>
+                )}
+              </span>
+              {!isCollapsed && (
+                <kbd
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    padding: '2px 6px',
+                    borderRadius: '9999px',
+                    background: '#F1F5F9',
+                    color: '#475569',
+                    border: '1px solid #E2E8F0',
+                    fontFamily: 'inherit',
+                    lineHeight: 1.2,
+                  }}
+                >
+                  ⌘K
+                </kbd>
+              )}
+            </button>
+          )}
         </nav>
         <div className="sidebar-footer-section" style={{ borderTop: '1px solid var(--border)', padding: isCollapsed ? '12px 8px' : '12px 14px' }}>
           {currentUser ? (
@@ -710,7 +889,26 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
         </div>
         {children}
         <PrintStationListener />
-        {!isMaximized && isSuperAdminOrOwner && pathname.includes('/admin/analytics') && !pathname.includes('/admin/ai-analyst') && <AIAnalystWidget />}
+        {hasAIAccess && (
+          <>
+            <AICoachMark
+              enabled={hasAIAccess}
+              isWidgetOpen={isAiWidgetOpen}
+              anchorRef={askAiButtonRef}
+              userIdentifier={coachMarkUserKey}
+              primaryColor={restaurant?.primary_color || '#059669'}
+              onTryIt={handleTryAiFromCoachMark}
+              onDismiss={() => {}}
+            />
+            <AIAnalystWidget
+              open={isAiWidgetOpen}
+              onOpenChange={handleAiOpenChange}
+              queuedPrompt={queuedAiPrompt}
+              onQueuedPromptConsumed={() => setQueuedAiPrompt(null)}
+              showFloatingTrigger={pathname.includes('/admin/analytics')}
+            />
+          </>
+        )}
       </main>
     </div>
 

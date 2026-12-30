@@ -116,7 +116,7 @@ export class OperationsAnalyticsService {
         HAVING COUNT(oi.id) >= 1
         ORDER BY avg_prep_s DESC NULLS LAST
         LIMIT 10`,
-        [restaurantId, dateFrom, dateTo, expectedPrepSec]
+        [restaurantId, dateFrom, dateTo]
       ),
       pool.query(
         `SELECT

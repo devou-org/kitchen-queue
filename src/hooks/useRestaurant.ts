@@ -58,7 +58,7 @@ export function invalidateRestaurantCache() {
 export async function fetchRestaurant(force = false): Promise<RestaurantContext | null> {
   const now = Date.now();
   if (fetchPromise) return fetchPromise;
-  if (!force && cached && now - lastFetchTime < 10000) return cached;
+  if (!force && cached && now - lastFetchTime < 60000) return cached;
 
   // Extract slug from URL: /[slug]/...
   let slug = '';
@@ -122,14 +122,14 @@ export function useRestaurant() {
       handler(cached);
     }
 
-    if (!cached || Date.now() - lastFetchTime > 10000) {
+    if (!cached || Date.now() - lastFetchTime > 60000) {
       fetchRestaurant(false);
     }
 
     // Auto-revalidate whenever user switches back to this browser tab or window gains focus
     const revalidate = () => {
       const now = Date.now();
-      if (now - lastFetchTime > 30000) {
+      if (now - lastFetchTime > 120000) {
         fetchRestaurant(true);
       }
     };

@@ -20,6 +20,7 @@ import { POSCheckoutDrawer, POSOrderFormData } from '@/components/modules/pos/PO
 import { PrinterIllustration } from '@/components/ui/PrinterIllustration';
 import { ProductCustomizationModal, ProductCustomizationResult } from '@/components/modules/products/ProductCustomizationModal';
 import { sortCategoriesByConfig, ConfiguredCategory } from '@/lib/category-order';
+import { checkTableAssignment } from '@/lib/table-capacity';
 
 const STATUS_BADGE: Record<ProductStatus, { label: string; class: string }> = {
   AVAILABLE: { label: 'AVAILABLE', class: 'badge badge-available' },
@@ -172,8 +173,8 @@ export function POSWorkspace({
     table_number: tableParam || '',
     party_size: 1,
     notes: '',
-    order_type: 'DINE_IN',
-    is_paid: false,
+    order_type: tableParam ? 'DINE_IN' : 'TAKEAWAY',
+    is_paid: !tableParam,
     payment_method: 'UPI',
   });
   const [submitting, setSubmitting] = useState(false);
@@ -204,11 +205,14 @@ export function POSWorkspace({
       const maxPartySize = matched
         ? Number(matched.effective_capacity || matched.capacity) || 1
         : 1;
+      const freeSeats = matched
+        ? Math.max(0, maxPartySize - (checkTableAssignment(matched, 1).occupiedSeats || 0))
+        : 1;
 
       setOrderForm(prev => ({
         ...prev,
         table_number: displayName,
-        party_size: maxPartySize > 1 ? maxPartySize : (prev.party_size || 1),
+        party_size: freeSeats,
         order_type: 'DINE_IN',
         is_paid: false,
       }));
@@ -628,6 +632,10 @@ export function POSWorkspace({
       toast.error('Please provide a Customer Name or Table Number');
       return;
     }
+    if (!isTakeaway && orderForm.table_number && Number(orderForm.party_size ?? 0) <= 0) {
+      toast.error('Selected table has 0 free seats');
+      return;
+    }
 
     // Pre-validate cart items against current product stock
     const stockErrors: string[] = [];
@@ -762,8 +770,8 @@ export function POSWorkspace({
           table_number: '',
           party_size: 1,
           notes: '',
-          order_type: 'DINE_IN',
-          is_paid: false,
+          order_type: 'TAKEAWAY',
+          is_paid: true,
           payment_method: 'UPI',
           discount_amount: 0,
           selected_reward_id: undefined,
@@ -1050,7 +1058,7 @@ export function POSWorkspace({
                   onClick={() => setCategory(cat)}
                   style={{
                     padding: '6px 16px',
-                    borderRadius: 'var(--radius-full)',
+                    borderRadius: '8px',
                     border: '1.5px solid',
                     borderColor: cat === category ? 'var(--primary)' : 'var(--border)',
                     background: cat === category ? 'var(--primary)' : 'white',

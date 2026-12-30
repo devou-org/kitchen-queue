@@ -44,7 +44,7 @@ export default function RootLayout({
         />
       </head>
       <body suppressHydrationWarning>
-        <Script id="cleanup-legacy" strategy="afterInteractive">
+        <Script id="cleanup-legacy" strategy="beforeInteractive">
           {`try { localStorage.removeItem('user_mobile'); localStorage.removeItem('user_data'); } catch(e) {}`}
         </Script>
         <MicrosoftClarity />
