@@ -726,6 +726,16 @@ export default function AdminSettings() {
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 <div>
+                  <RestaurantLogoUploader
+                    value={logoUrl}
+                    onChange={setLogoUrl}
+                    restaurantName={name}
+                    primaryColor={primaryColor}
+                    disabled={saving}
+                  />
+                </div>
+
+                <div>
                   <label style={S.label}>Restaurant Name *</label>
                   <input
                     type="text" required value={name} onChange={e => setName(e.target.value)}
@@ -758,16 +768,6 @@ export default function AdminSettings() {
                       margin-right: 8px;
                     }
                   `}</style>
-                </div>
-
-                <div>
-                  <RestaurantLogoUploader
-                    value={logoUrl}
-                    onChange={setLogoUrl}
-                    restaurantName={name}
-                    primaryColor={primaryColor}
-                    disabled={saving}
-                  />
                 </div>
 
                 <div>
@@ -990,7 +990,8 @@ export default function AdminSettings() {
                   </div>
                 </div>
 
-                {/* 3. Printed Bill Customization */}
+                {/* 3. Printed Bill Customization (Hidden in standalone Digital Menu / Queue modes) */}
+                {!isStandalone && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   <div style={{ fontSize: '12px', fontWeight: 800, color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.04em', borderBottom: '1px solid #f1f5f9', paddingBottom: '6px' }}>
                     Printed Bill Customization
@@ -1145,138 +1146,10 @@ export default function AdminSettings() {
                     </p>
                   </div>
                 </div>
+                )}
 
               </div>
             </CollapsibleCard>
-
-            {/* Kitchen Operations & Workflow Card (Only for POS / Online Ordering) */}
-            {showKitchenAndHardware && (
-            <CollapsibleCard
-              id="kitchen_workflow"
-              title="Kitchen Workflow"
-              icon={<ChefHat size={18} style={{ color: 'var(--primary, #971345)' }} />}
-              badge={
-                <span
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    padding: '2px 8px',
-                    borderRadius: '12px',
-                    backgroundColor: kitchenMode === 'KDS' ? '#EFF6FF' : '#F0FDF4',
-                    color: kitchenMode === 'KDS' ? '#1D4ED8' : '#15803D',
-                    border: kitchenMode === 'KDS' ? '1px solid #BFDBFE' : '1px solid #BBF7D0',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                  }}
-                >
-                  {kitchenMode === 'KDS' ? 'KDS MODE' : 'KOT MODE'}
-                </span>
-              }
-              isCollapsed={!!collapsedSections['kitchen_workflow']}
-              onToggle={() => toggleSection('kitchen_workflow')}
-            >
-              <p style={{ ...S.cardDesc, marginBottom: '14px' }}>
-                Choose the workflow your kitchen uses to process orders.
-              </p>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-                {/* KOT Mode Card */}
-                <button
-                  type="button"
-                  onClick={() => setKitchenMode('KOT')}
-                  style={{
-                    padding: '14px 16px',
-                    borderRadius: '8px',
-                    border: kitchenMode === 'KOT' ? '2px solid #10B981' : '1px solid #CBD5E1',
-                    backgroundColor: kitchenMode === 'KOT' ? '#F0FDF4' : '#FFFFFF',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                    textAlign: 'left',
-                    transition: 'all 0.15s ease',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div
-                      style={{
-                        width: '34px',
-                        height: '34px',
-                        borderRadius: '6px',
-                        backgroundColor: kitchenMode === 'KOT' ? '#DCFCE7' : '#F1F5F9',
-                        color: kitchenMode === 'KOT' ? '#15803D' : '#64748B',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Printer size={18} />
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: '13px', color: kitchenMode === 'KOT' ? '#15803D' : '#0F172A' }}>
-                        KOT Mode
-                      </div>
-                      <div style={{ fontSize: '11px', color: '#64748B', marginTop: '1px' }}>
-                        Printed Kitchen Tickets
-                      </div>
-                    </div>
-                  </div>
-                  {kitchenMode === 'KOT' && <CheckCircle2 size={16} color="#10B981" />}
-                </button>
-
-                {/* KDS Mode Card */}
-                <button
-                  type="button"
-                  onClick={() => setKitchenMode('KDS')}
-                  style={{
-                    padding: '14px 16px',
-                    borderRadius: '8px',
-                    border: kitchenMode === 'KDS' ? '2px solid #3B82F6' : '1px solid #CBD5E1',
-                    backgroundColor: kitchenMode === 'KDS' ? '#EFF6FF' : '#FFFFFF',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                    textAlign: 'left',
-                    transition: 'all 0.15s ease',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div
-                      style={{
-                        width: '34px',
-                        height: '34px',
-                        borderRadius: '6px',
-                        backgroundColor: kitchenMode === 'KDS' ? '#DBEAFE' : '#F1F5F9',
-                        color: kitchenMode === 'KDS' ? '#1D4ED8' : '#64748B',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Monitor size={18} />
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: '13px', color: kitchenMode === 'KDS' ? '#1D4ED8' : '#0F172A' }}>
-                        KDS Mode
-                      </div>
-                      <div style={{ fontSize: '11px', color: '#64748B', marginTop: '1px' }}>
-                        Digital Kitchen Display
-                      </div>
-                    </div>
-                  </div>
-                  {kitchenMode === 'KDS' && <CheckCircle2 size={16} color="#3B82F6" />}
-                </button>
-              </div>
-            </CollapsibleCard>
-            )}
 
             {/* 4. Location & AI Context Card (hidden for now) */}
             {false && (
@@ -1537,7 +1410,137 @@ export default function AdminSettings() {
             </CollapsibleCard>
             )}
 
-            {/* 7. Updates and Patches Card */}
+            {/* Kitchen Operations & Workflow Card (Only for POS / Online Ordering) */}
+            {showKitchenAndHardware && (
+            <CollapsibleCard
+              id="kitchen_workflow"
+              title="Kitchen Workflow"
+              icon={<ChefHat size={18} style={{ color: 'var(--primary, #971345)' }} />}
+              badge={
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: '12px',
+                    backgroundColor: kitchenMode === 'KDS' ? '#EFF6FF' : '#F0FDF4',
+                    color: kitchenMode === 'KDS' ? '#1D4ED8' : '#15803D',
+                    border: kitchenMode === 'KDS' ? '1px solid #BFDBFE' : '1px solid #BBF7D0',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                  }}
+                >
+                  {kitchenMode === 'KDS' ? 'KDS MODE' : 'KOT MODE'}
+                </span>
+              }
+              isCollapsed={!!collapsedSections['kitchen_workflow']}
+              onToggle={() => toggleSection('kitchen_workflow')}
+            >
+              <p style={{ ...S.cardDesc, marginBottom: '14px' }}>
+                Choose the workflow your kitchen uses to process orders.
+              </p>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
+                {/* KOT Mode Card */}
+                <button
+                  type="button"
+                  onClick={() => setKitchenMode('KOT')}
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: '8px',
+                    border: kitchenMode === 'KOT' ? '2px solid #10B981' : '1px solid #CBD5E1',
+                    backgroundColor: kitchenMode === 'KOT' ? '#F0FDF4' : '#FFFFFF',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    textAlign: 'left',
+                    transition: 'all 0.15s ease',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '6px',
+                        backgroundColor: kitchenMode === 'KOT' ? '#DCFCE7' : '#F1F5F9',
+                        color: kitchenMode === 'KOT' ? '#15803D' : '#64748B',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Printer size={18} />
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: '13px', color: kitchenMode === 'KOT' ? '#15803D' : '#0F172A' }}>
+                        KOT Mode
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#64748B', marginTop: '1px' }}>
+                        Printed Kitchen Tickets
+                      </div>
+                    </div>
+                  </div>
+                  {kitchenMode === 'KOT' && <CheckCircle2 size={16} color="#10B981" />}
+                </button>
+
+                {/* KDS Mode Card */}
+                <button
+                  type="button"
+                  onClick={() => setKitchenMode('KDS')}
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: '8px',
+                    border: kitchenMode === 'KDS' ? '2px solid #3B82F6' : '1px solid #CBD5E1',
+                    backgroundColor: kitchenMode === 'KDS' ? '#EFF6FF' : '#FFFFFF',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    textAlign: 'left',
+                    transition: 'all 0.15s ease',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '6px',
+                        backgroundColor: kitchenMode === 'KDS' ? '#DBEAFE' : '#F1F5F9',
+                        color: kitchenMode === 'KDS' ? '#1D4ED8' : '#64748B',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Monitor size={18} />
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: '13px', color: kitchenMode === 'KDS' ? '#1D4ED8' : '#0F172A' }}>
+                        KDS Mode
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#64748B', marginTop: '1px' }}>
+                        Digital Kitchen Display
+                      </div>
+                    </div>
+                  </div>
+                  {kitchenMode === 'KDS' && <CheckCircle2 size={16} color="#3B82F6" />}
+                </button>
+              </div>
+            </CollapsibleCard>
+            )}
+
+            {/* 7. Updates and Patches Card (Hidden in standalone Digital Menu / Queue modes) */}
+            {!isStandalone && (
             <CollapsibleCard
               id="updates_patches"
               title="Updates and Patches"
@@ -1564,6 +1567,7 @@ export default function AdminSettings() {
             >
               <UpdatesAndPatchesCard primaryColor={primaryColor} onLatestVersion={setLatestVersion} />
             </CollapsibleCard>
+            )}
 
           </div>
         </div>

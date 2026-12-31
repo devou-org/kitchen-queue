@@ -630,20 +630,37 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
             );
           })}
           {hasAIAccess && (
-            <button
-              ref={askAiButtonRef}
-              type="button"
-              onClick={() => {
-                setSidebarOpen(false);
-                handleAiOpenChange(true);
-              }}
-              title="Ask AI (⌘K)"
-              aria-label="Ask AI"
-              aria-expanded={isAiWidgetOpen}
-              style={{
-                width: isCollapsed ? '44px' : 'calc(100% - 24px)',
-                height: '40px',
-                margin: isCollapsed ? '8px auto 0' : '10px 12px 0',
+            <>
+              <style>{`
+                @keyframes askAiWandSparkle {
+                  0%, 100% { transform: rotate(0deg) scale(1); filter: drop-shadow(0 0 0 transparent); }
+                  35% { transform: rotate(-14deg) scale(1.18); filter: drop-shadow(0 0 6px var(--ask-ai-glow, rgba(5, 150, 105, 0.45))); }
+                  70% { transform: rotate(10deg) scale(1.12); filter: drop-shadow(0 0 4px var(--ask-ai-glow, rgba(5, 150, 105, 0.35))); }
+                }
+                .ask-ai-sidebar-btn:hover {
+                  transform: translateY(-1px);
+                  box-shadow: 0 6px 18px var(--ask-ai-glow, rgba(5, 150, 105, 0.25)) !important;
+                }
+                .ask-ai-sidebar-btn:hover .ask-ai-wand-icon {
+                  animation: askAiWandSparkle 0.9s ease-in-out infinite;
+                }
+              `}</style>
+              <button
+                ref={askAiButtonRef}
+                type="button"
+                className="ask-ai-sidebar-btn"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  handleAiOpenChange(true);
+                }}
+                title="Ask AI (⌘K)"
+                aria-label="Ask AI"
+                aria-expanded={isAiWidgetOpen}
+                style={{
+                  ['--ask-ai-glow' as string]: `${restaurant?.primary_color || '#059669'}40`,
+                  width: isCollapsed ? '44px' : 'calc(100% - 24px)',
+                  height: '40px',
+                  margin: isCollapsed ? '8px auto 0' : '10px 12px 0',
                 padding: isCollapsed ? '0' : '0 14px',
                 borderRadius: '9999px',
                 border: `2px solid ${restaurant?.primary_color || 'var(--primary, #059669)'}`,
@@ -663,8 +680,9 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
               <span style={{ display: 'flex', alignItems: 'center', gap: '7px', minWidth: 0 }}>
                 <WandSparkles
                   size={16}
+                  className="ask-ai-wand-icon"
                   color={restaurant?.primary_color || '#059669'}
-                  style={{ flexShrink: 0 }}
+                  style={{ flexShrink: 0, transition: 'transform 0.2s ease' }}
                 />
                 {!isCollapsed && (
                   <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -690,6 +708,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
                 </kbd>
               )}
             </button>
+            </>
           )}
         </nav>
         <div className="sidebar-footer-section" style={{ borderTop: '1px solid var(--border)', padding: isCollapsed ? '12px 8px' : '12px 14px' }}>

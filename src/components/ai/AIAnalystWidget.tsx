@@ -1262,7 +1262,20 @@ export function AIAnalystWidget({
                   value={inputMessage}
                   onChange={(e) => setInputMessage(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+                    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                    if (e.ctrlKey && e.shiftKey) {
+                      e.preventDefault();
+                      const el = e.currentTarget;
+                      const start = el.selectionStart ?? inputMessage.length;
+                      const end = el.selectionEnd ?? inputMessage.length;
+                      const next = inputMessage.slice(0, start) + '\n' + inputMessage.slice(end);
+                      setInputMessage(next);
+                      requestAnimationFrame(() => {
+                        el.selectionStart = el.selectionEnd = start + 1;
+                      });
+                      return;
+                    }
+                    if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
                       e.preventDefault();
                       handleSend();
                     }

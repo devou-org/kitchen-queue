@@ -1,5 +1,6 @@
-import type { UIMessage } from 'ai';
+import { generateText, type UIMessage } from 'ai';
 import { pool } from '@/lib/db';
+import { getAIModel } from './model';
 
 export interface AIConversationSummary {
   id: string;
@@ -74,15 +75,46 @@ function sanitizePartsForStorage(parts: UIMessage['parts']): UIMessage['parts'] 
   return cleaned;
 }
 
-function deriveTitleFromMessage(message: UIMessage): string | null {
+function extractUserMessageText(message: UIMessage): string | null {
   if (message.role !== 'user' || !Array.isArray(message.parts)) return null;
   const text = message.parts
     .filter((p): p is { type: 'text'; text: string } => p.type === 'text' && typeof p.text === 'string')
     .map((p) => p.text.trim())
     .filter(Boolean)
     .join(' ');
+  return text || null;
+}
+
+function deriveTitleFromMessage(message: UIMessage): string | null {
+  const text = extractUserMessageText(message);
   if (!text) return null;
   return text.length > 56 ? `${text.slice(0, 56)}…` : text;
+}
+
+async function generateConversationTitle(message: UIMessage): Promise<string | null> {
+  const text = extractUserMessageText(message);
+  if (!text) return null;
+  const fallback = text.length > 56 ? `${text.slice(0, 56)}…` : text;
+  try {
+    const { model } = getAIModel(process.env.AI_ROUTER_MODEL || 'gemini-3.5-flash-lite');
+    const result = await generateText({
+      model,
+      system:
+        'Generate a concise 2 to 5 word title summarizing the user message for a restaurant admin chat sidebar. Return only the plain title text, no quotes, no markdown, no trailing period.',
+      prompt: text.slice(0, 400),
+      maxOutputTokens: 20,
+      temperature: 0.2,
+    });
+    const cleaned = result.text
+      .replace(/^["'`]+|["'`]+$/g, '')
+      .replace(/[\r\n]+/g, ' ')
+      .replace(/[.!?]+$/, '')
+      .trim();
+    if (!cleaned) return fallback;
+    return cleaned.length > 60 ? `${cleaned.slice(0, 60)}…` : cleaned;
+  } catch {
+    return fallback;
+  }
 }
 
 export class AIChatHistoryRepository {
@@ -98,7 +130,20 @@ export class AIChatHistoryRepository {
     if (sanitizedParts.length === 0) return;
 
     const cleanSessionId = sessionId.trim() || 'default';
-    const derivedTitle = deriveTitleFromMessage(message);
+    let derivedTitle: string | null = null;
+
+    if (message.role === 'user' && extractUserMessageText(message)) {
+      const existing = await pool.query<{ title: string }>(
+        `SELECT title FROM ai_ui_conversations WHERE restaurant_id = $1 AND id = $2 LIMIT 1`,
+        [restaurantId, cleanSessionId]
+      );
+      const currentTitle = existing.rows[0]?.title;
+      if (!currentTitle || currentTitle === 'New conversation') {
+        derivedTitle = await generateConversationTitle(message);
+      }
+    } else {
+      derivedTitle = deriveTitleFromMessage(message);
+    }
 
     await pool.query(
       `
