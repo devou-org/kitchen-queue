@@ -376,7 +376,7 @@ export function buildAuthorizedAnalystTools(params: {
 
     createProduct: tool({
       description:
-        'Creates one or multiple menu products (use `items` array for >1 entries). Requires user approval before execution.',
+        'Creates one or multiple menu products (use `items` array for >1 entries). Newly created items always start with stock_quantity 0 and status OUT_OF_STOCK; use updateProduct afterward if stock quantity needs to be set. Requires user approval before execution.',
       inputSchema: z.object({
         items: z.array(productCreateItemSchema).optional().describe('Bulk create multiple products in one approval'),
         name: z.string().optional(),
@@ -412,7 +412,11 @@ export function buildAuthorizedAnalystTools(params: {
           return { error: 'Provide `items` array or `name` and `price`.' };
         }
         return runBulkMutation(entries, 'createProduct', (item) =>
-          ProductsService.createProduct(restaurantId, item)
+          ProductsService.createProduct(restaurantId, {
+            ...item,
+            stock_quantity: 0,
+            status: 'OUT_OF_STOCK',
+          })
         );
       },
     }),
@@ -481,7 +485,13 @@ export function buildAuthorizedAnalystTools(params: {
             updates.stock_quantity = Math.max(0, current.stock_quantity + item.stock_delta);
           }
           if (item.buffer_quantity !== undefined) updates.buffer_quantity = item.buffer_quantity;
-          if (item.status !== undefined) updates.status = item.status;
+          if (item.status !== undefined) {
+            updates.status = item.status;
+          } else if (updates.stock_quantity !== undefined || updates.buffer_quantity !== undefined) {
+            const nextQty = Number(updates.stock_quantity ?? current.stock_quantity ?? 0);
+            const nextBuffer = Number(updates.buffer_quantity ?? current.buffer_quantity ?? 5);
+            updates.status = nextQty <= 0 ? 'OUT_OF_STOCK' : nextQty <= nextBuffer ? 'LOW_STOCK' : 'AVAILABLE';
+          }
           if (item.is_active !== undefined) updates.is_active = item.is_active;
 
           return ProductsService.updateProduct(restaurantId, current.id, updates);
@@ -785,7 +795,7 @@ export function buildAuthorizedAnalystTools(params: {
 
     createExpense: tool({
       description:
-        'Records one or multiple manual operating or petty cash expenses (use `items` array for >1 entries). Requires user approval.',
+        'Records one or multiple manual operating or petty cash expenses (use `items` array for >1 entries). Do NOT call this for a Purchase Order created with payment_status PAID (that expense is already logged automatically under "Cost of Goods Sold (Raw Materials)"). Requires user approval.',
       inputSchema: z.object({
         items: z.array(expenseCreateItemSchema).optional().describe('Bulk record multiple expenses'),
         category: z.string().optional().default('Operating Overhead'),
@@ -1347,7 +1357,7 @@ export function buildAuthorizedAnalystTools(params: {
 
     createPurchaseOrder: tool({
       description:
-        'Creates an inventory purchase order / receives stock with an optional supplier (links to supplier total purchases and updates outstanding balance if UNPAID). Requires user approval.',
+        'Creates an inventory purchase order / receives stock with an optional supplier (links to supplier total purchases and updates outstanding balance if UNPAID). When payment_status is PAID, the expense is automatically logged under "Cost of Goods Sold (Raw Materials)" — do NOT call createExpense separately for it. Requires user approval.',
       inputSchema: z.object({
         supplier_name: z.string().optional().describe('Human-readable supplier name'),
         invoice_number: z.string().optional(),
@@ -1415,6 +1425,11 @@ export function buildAuthorizedAnalystTools(params: {
           items: resolvedItems,
         });
 
+        const isPaid = po.payment_status === 'PAID';
+        if (isPaid) {
+          await FinanceService.recordPurchaseExpense(po.id);
+        }
+
         return {
           status: 'EXECUTED',
           po_number: po.po_number,
@@ -1422,6 +1437,11 @@ export function buildAuthorizedAnalystTools(params: {
           total_amount: Number(po.total_amount),
           payment_status: po.payment_status,
           items_count: resolvedItems.length,
+          expense_logged: isPaid,
+          expense_category: isPaid ? 'Cost of Goods Sold (Raw Materials)' : null,
+          note: isPaid
+            ? 'Expense already logged automatically under "Cost of Goods Sold (Raw Materials)". Do not create a duplicate manual expense.'
+            : 'Expense is not logged yet because payment_status is not PAID.',
         };
       },
     }),

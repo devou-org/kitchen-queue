@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   DollarSign,
+  Info,
   Loader2,
   Package,
   ShieldAlert,
@@ -98,7 +99,7 @@ function KPIGrid({
 }: {
   title: string;
   icon: React.ReactNode;
-  items: Array<{ label: string; value: string; accent?: string }>;
+  items: Array<{ label: string; value: string; accent?: string; info?: string }>;
 }) {
   return (
     <div
@@ -142,10 +143,38 @@ function KPIGrid({
               borderRadius: '10px',
               background: '#F8FAFC',
               border: '1px solid #F1F5F9',
+              position: 'relative',
             }}
           >
-            <div style={{ fontSize: '10px', fontWeight: 600, color: '#64748B', marginBottom: '2px' }}>
-              {item.label}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
+                fontSize: '10px',
+                fontWeight: 600,
+                color: '#64748B',
+                marginBottom: '2px',
+              }}
+            >
+              <span>{item.label}</span>
+              {item.info && (
+                <span
+                  className="kpi-info-wrap"
+                  aria-label={item.info}
+                  tabIndex={0}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    color: '#94A3B8',
+                    cursor: 'help',
+                    position: 'relative',
+                  }}
+                >
+                  <Info size={11} />
+                  <span className="kpi-info-tooltip">{item.info}</span>
+                </span>
+              )}
             </div>
             <div
               style={{
@@ -159,6 +188,35 @@ function KPIGrid({
           </div>
         ))}
       </div>
+      <style>{`
+        .kpi-info-tooltip {
+          visibility: hidden;
+          opacity: 0;
+          position: absolute;
+          bottom: calc(100% + 6px);
+          left: 50%;
+          transform: translateX(-50%);
+          width: 210px;
+          padding: 7px 9px;
+          border-radius: 8px;
+          background: #0F172A;
+          color: #F8FAFC;
+          font-size: 10.5px;
+          font-weight: 500;
+          line-height: 1.4;
+          text-transform: none;
+          letter-spacing: normal;
+          box-shadow: 0 6px 16px rgba(15, 23, 42, 0.22);
+          z-index: 30;
+          pointer-events: none;
+          transition: opacity 0.15s ease;
+        }
+        .kpi-info-wrap:hover .kpi-info-tooltip,
+        .kpi-info-wrap:focus .kpi-info-tooltip {
+          visibility: visible;
+          opacity: 1;
+        }
+      `}</style>
     </div>
   );
 }
@@ -863,14 +921,15 @@ export function GenerativeToolRenderer({
       lifecycle.kitchen_prep_duration?.avg ??
       (out.avg_prep_minutes !== undefined || out.average_prep_time_minutes !== undefined
         ? `${Number(out.avg_prep_minutes ?? out.average_prep_time_minutes ?? 0).toFixed(1)} min`
-        : '00:00');
+        : '0m 0s');
     const waitVal =
       lifecycle.customer_waiting_time?.avg ??
       (out.avg_wait_minutes !== undefined || out.average_wait_time_minutes !== undefined
         ? `${Number(out.avg_wait_minutes ?? out.average_wait_time_minutes ?? 0).toFixed(1)} min`
-        : '00:00');
+        : '0m 0s');
     const onTimePct = onTimeDelayed.on_time_pct ?? out.on_time_percentage ?? out.on_time_rate ?? 0;
     const delayedOrders = onTimeDelayed.delayed_count ?? out.delayed_orders ?? 0;
+    const thresholdMin = Number(onTimeDelayed.expected_prep_threshold_minutes ?? 20);
 
     return (
       <KPIGrid
@@ -879,8 +938,18 @@ export function GenerativeToolRenderer({
         items={[
           { label: 'Avg Prep Time', value: String(prepVal), accent: '#3B82F6' },
           { label: 'Avg Wait Time', value: String(waitVal) },
-          { label: 'On-Time Rate', value: `${Number(onTimePct).toFixed(1)}%`, accent: primaryColor },
-          { label: 'Delayed Orders', value: String(delayedOrders), accent: '#D97706' },
+          {
+            label: 'On-Time Rate',
+            value: `${Number(onTimePct).toFixed(1)}%`,
+            accent: primaryColor,
+            info: `Percentage of served/closed orders completed within ${thresholdMin} min (from order placed/accepted to served/closed).`,
+          },
+          {
+            label: 'Delayed Orders',
+            value: String(delayedOrders),
+            accent: '#D97706',
+            info: `Served/closed orders that took more than ${thresholdMin} min from order placed/accepted to served/closed (excludes cancelled/open orders).`,
+          },
         ]}
       />
     );
