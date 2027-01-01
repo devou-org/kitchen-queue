@@ -196,7 +196,7 @@ export class OrdersService {
    * Looks up full order details including all line items, variants, customizations,
    * notes, totals, and timestamps by UUID or ticket number.
    */
-  static async getOrderDetails(restaurantId: string, orderIdOrTicket: string) {
+  static async getOrderDetailsWithItems(restaurantId: string, orderIdOrTicket: string) {
     const trimmed = String(orderIdOrTicket || '').replace(/^#/, '').trim();
     if (!trimmed) throw new Error('Order ID or ticket number is required.');
 

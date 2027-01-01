@@ -838,7 +838,7 @@ export function buildAuthorizedAnalystTools(params: {
         order_id_or_ticket: z.string().min(1).describe('Order UUID or ticket number (e.g. "42" or "#42")'),
       }),
       execute: async ({ order_id_or_ticket }) => {
-        const order = await OrdersService.getOrderDetails(restaurantId, order_id_or_ticket.trim());
+        const order = await OrdersService.getOrderDetailsWithItems(restaurantId, order_id_or_ticket.trim());
         return order || { error: `Order "${order_id_or_ticket}" was not found.` };
       },
     }),

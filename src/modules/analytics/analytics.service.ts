@@ -283,7 +283,7 @@ export async function getProductSales(
   const search = params.search?.trim() || '';
   const category = params.category?.trim() || '';
 
-  const values: any[] = [restaurantId, dateFrom, dateTo];
+  const values: (string | number | boolean)[] = [restaurantId, dateFrom, dateTo];
   const conditions = [
     'o.restaurant_id = $1',
     'o.business_date >= $2::date',
