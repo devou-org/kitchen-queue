@@ -56,6 +56,8 @@ export function InventoryModal({
 
   return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
       style={{
         position: 'fixed',
         top: 0,

@@ -1464,6 +1464,8 @@ export default function AdminTablesPage() {
       {/* In-Tab POS Ordering Modal (flush to sidebar right edge; sidebar remains clickable) */}
       {posOrderTarget && typeof document !== 'undefined' && createPortal(
         <div
+          role="dialog"
+          aria-modal="true"
           className="tables-pos-modal-card"
           style={{
             position: 'fixed',
