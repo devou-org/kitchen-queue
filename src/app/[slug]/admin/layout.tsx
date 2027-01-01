@@ -66,13 +66,22 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
     let prevHtmlOverflow = '';
     let prevBodyOverflow = '';
 
+    const isVisibleOverlay = (el: Element): boolean => {
+      if (!(el instanceof HTMLElement)) return false;
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.pointerEvents === 'none' || style.opacity === '0') {
+        return false;
+      }
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    };
+
     const hasOpenModal = (): boolean => {
-      if (
-        document.querySelector(
-          '.modal-backdrop, [aria-modal="true"], [role="dialog"], .ai-panel-backdrop.visible'
-        )
-      ) {
-        return true;
+      const explicitOverlays = document.querySelectorAll(
+        '.modal-backdrop, [aria-modal="true"], [role="dialog"]:not([aria-modal="false"]), .ai-panel-backdrop.visible'
+      );
+      for (const el of explicitOverlays) {
+        if (isVisibleOverlay(el)) return true;
       }
 
       const vw = window.innerWidth;

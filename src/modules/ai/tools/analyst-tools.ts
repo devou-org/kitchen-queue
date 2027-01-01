@@ -179,8 +179,70 @@ const expenseDeleteItemSchema = z.object({
   id: z.string().min(1),
 });
 
+const ALLOWED_EXPENSE_CATEGORIES = [
+  'Cost of Goods Sold (Raw Materials)',
+  'Electricity & Utilities',
+  'Staff Wages & Salaries',
+  'Store Rent & Maintenance',
+  'Repairs & Servicing',
+  'Marketing & Promotions',
+  'Packaging & Disposables',
+  'Fuel & Transportation',
+  'Cleaning & Hygiene',
+  'Software & Subscriptions',
+  'Miscellaneous Operating Expense',
+] as const;
+
+function normalizeExpenseCategory(category?: string, description?: string): string {
+  const trimmed = category?.trim();
+  if (trimmed) {
+    const exact = ALLOWED_EXPENSE_CATEGORIES.find((c) => c.toLowerCase() === trimmed.toLowerCase());
+    if (exact) return exact;
+    const lower = trimmed.toLowerCase();
+    if (
+      lower.includes('cogs') ||
+      lower.includes('raw material') ||
+      lower.includes('inventory') ||
+      lower.includes('ingredient') ||
+      lower.includes('stock') ||
+      lower.includes('food') ||
+      lower.includes('purchase')
+    ) {
+      return 'Cost of Goods Sold (Raw Materials)';
+    }
+    if (lower.includes('electric') || lower.includes('utilit') || lower.includes('water') || lower.includes('gas')) {
+      return 'Electricity & Utilities';
+    }
+    if (lower.includes('wage') || lower.includes('salary') || lower.includes('salaries') || lower.includes('staff')) {
+      return 'Staff Wages & Salaries';
+    }
+    if (lower.includes('rent')) return 'Store Rent & Maintenance';
+    if (lower.includes('repair') || lower.includes('servic')) return 'Repairs & Servicing';
+    if (lower.includes('market') || lower.includes('promo') || lower.includes('ad')) return 'Marketing & Promotions';
+    if (lower.includes('packag') || lower.includes('dispos')) return 'Packaging & Disposables';
+    if (lower.includes('fuel') || lower.includes('transport') || lower.includes('delivery')) {
+      return 'Fuel & Transportation';
+    }
+    if (lower.includes('clean') || lower.includes('hygiene')) return 'Cleaning & Hygiene';
+    if (lower.includes('software') || lower.includes('subscrip') || lower.includes('saas')) {
+      return 'Software & Subscriptions';
+    }
+  }
+  const descLower = (description || '').toLowerCase();
+  if (
+    descLower.includes('inventory') ||
+    descLower.includes('ingredient') ||
+    descLower.includes('raw material') ||
+    descLower.includes('stock') ||
+    descLower.includes('purchase order')
+  ) {
+    return 'Cost of Goods Sold (Raw Materials)';
+  }
+  return 'Miscellaneous Operating Expense';
+}
+
 const expenseCreateItemSchema = z.object({
-  category: z.string().optional().default('Operating Overhead'),
+  category: z.enum(ALLOWED_EXPENSE_CATEGORIES).optional().describe('Use an exact standard category; use "Staff Wages & Salaries" for staff salaries/wages and "Cost of Goods Sold (Raw Materials)" for inventory/stock/ingredient expenses.'),
   amount: z.number().positive(),
   tax_amount: z.number().nonnegative().optional().default(0),
   payment_method: z.string().optional().default('UPI'),
@@ -795,10 +857,10 @@ export function buildAuthorizedAnalystTools(params: {
 
     createExpense: tool({
       description:
-        'Records one or multiple manual operating or petty cash expenses (use `items` array for >1 entries). Do NOT call this for a Purchase Order created with payment_status PAID (that expense is already logged automatically under "Cost of Goods Sold (Raw Materials)"). Requires user approval.',
+        'Records one or multiple manual operating or petty cash expenses (use `items` array for >1 entries). Always use one of the exact standard expense categories (e.g., "Staff Wages & Salaries" for staff salaries). Do NOT call this for a Purchase Order created with payment_status PAID (that expense is already logged automatically under "Cost of Goods Sold (Raw Materials)"). Requires user approval.',
       inputSchema: z.object({
         items: z.array(expenseCreateItemSchema).optional().describe('Bulk record multiple expenses'),
-        category: z.string().optional().default('Operating Overhead'),
+        category: z.enum(ALLOWED_EXPENSE_CATEGORIES).optional().describe('Use an exact standard category; use "Staff Wages & Salaries" for staff salaries/wages and "Cost of Goods Sold (Raw Materials)" for inventory/stock/ingredient expenses.'),
         amount: z.number().positive().optional(),
         tax_amount: z.number().nonnegative().optional().default(0),
         payment_method: z.string().optional().default('UPI'),
@@ -830,7 +892,7 @@ export function buildAuthorizedAnalystTools(params: {
         return runBulkMutation(entries, 'createExpense', (item) =>
           FinanceService.createExpense({
             restaurantId,
-            category: item.category || 'Operating Overhead',
+            category: normalizeExpenseCategory(item.category, item.description),
             amount: item.amount,
             taxAmount: item.tax_amount ?? 0,
             paymentMethod: (item.payment_method || 'UPI').toUpperCase(),
