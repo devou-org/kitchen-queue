@@ -3,6 +3,7 @@ import { verifyPassword, generateAccessToken } from '@/lib/auth';
 import { getStaffByEmail, getRestaurantById } from '@/lib/db';
 import { checkRestaurantOperatingHours } from '@/lib/operating-hours';
 import { withObservability } from '@/lib/observability';
+import { setStaffAuthCookies } from '@/lib/auth-cookies';
 
 async function _POST(request: NextRequest) {
   try {
@@ -69,13 +70,7 @@ async function _POST(request: NextRequest) {
       },
     });
 
-    response.cookies.set('staff_token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 8 * 60 * 60, // 8 hours
-      path: '/',
-    });
+    setStaffAuthCookies(response, token);
 
     return response;
   } catch (error) {

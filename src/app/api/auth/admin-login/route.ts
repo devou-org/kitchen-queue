@@ -3,6 +3,7 @@ import { verifyPassword, generateAccessToken, generateRefreshToken } from '@/lib
 import { getAdminByEmail, getStaffByEmail, getRestaurantById } from '@/lib/db';
 import { checkRestaurantOperatingHours } from '@/lib/operating-hours';
 import { withObservability } from '@/lib/observability';
+import { setAdminAuthCookies, setStaffAuthCookies } from '@/lib/auth-cookies';
 
 async function _POST(request: NextRequest) {
   try {
@@ -56,29 +57,7 @@ async function _POST(request: NextRequest) {
           },
         });
 
-        response.cookies.set('admin_token', token, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 24 * 60 * 60,
-          path: '/',
-        });
-
-        response.cookies.set('admin_logged_in', '1', {
-          httpOnly: false,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 90 * 24 * 60 * 60,
-          path: '/',
-        });
-
-        response.cookies.set('admin_refresh_token', refreshToken, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 90 * 24 * 60 * 60,
-          path: '/',
-        });
+        setAdminAuthCookies(response, token, refreshToken);
 
         return response;
       }
@@ -166,37 +145,7 @@ async function _POST(request: NextRequest) {
           },
         });
 
-        response.cookies.set('admin_token', token, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 24 * 60 * 60,
-          path: '/',
-        });
-
-        response.cookies.set('admin_logged_in', '1', {
-          httpOnly: false,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 90 * 24 * 60 * 60,
-          path: '/',
-        });
-
-        response.cookies.set('staff_token', token, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 24 * 60 * 60,
-          path: '/',
-        });
-
-        response.cookies.set('admin_refresh_token', refreshToken, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 90 * 24 * 60 * 60,
-          path: '/',
-        });
+        setStaffAuthCookies(response, token, refreshToken);
 
         return response;
       }
