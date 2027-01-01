@@ -266,6 +266,95 @@ export async function getTopProducts(restaurantId: string, params: DateFilter & 
   };
 }
 
+/**
+ * Returns ALL matching sold products with NO row limit.
+ * Optionally filters by product name substring (`search`) and/or `category`.
+ * Defaults to paid non-cancelled orders; when `include_unpaid` is true, also counts
+ * unpaid non-cancelled orders and includes `paid_quantity` / `unpaid_quantity` breakdown.
+ */
+export async function getProductSales(
+  restaurantId: string,
+  params: DateFilter & { search?: string; category?: string; include_unpaid?: boolean } = {}
+) {
+  const { currentBusinessDate } = await getRestaurantContext(restaurantId);
+  const dateFrom = params.date_from || currentBusinessDate;
+  const dateTo = params.date_to || currentBusinessDate;
+  const includeUnpaid = Boolean(params.include_unpaid);
+  const search = params.search?.trim() || '';
+  const category = params.category?.trim() || '';
+
+  const values: (string | number | boolean)[] = [restaurantId, dateFrom, dateTo];
+  const conditions = [
+    'o.restaurant_id = $1',
+    'o.business_date >= $2::date',
+    'o.business_date <= $3::date',
+    "o.status != 'CANCELLED'",
+    "COALESCE(oi.status, 'PENDING') != 'CANCELLED'",
+  ];
+
+  if (!includeUnpaid) {
+    conditions.push('o.is_paid = true');
+  }
+
+  if (search) {
+    values.push(`%${search}%`);
+    conditions.push(`p.name ILIKE $${values.length}`);
+  }
+
+  if (category) {
+    values.push(category);
+    conditions.push(`LOWER(COALESCE(p.category, 'General')) = LOWER($${values.length})`);
+  }
+
+  const res = await pool.query(
+    `SELECT
+       p.id AS product_id,
+       p.name AS product_name,
+       COALESCE(p.category, 'General') AS category,
+       p.price::numeric AS unit_price,
+       SUM(oi.quantity)::int AS total_quantity_sold,
+       SUM(oi.quantity) FILTER (WHERE o.is_paid = true)::int AS paid_quantity,
+       SUM(oi.quantity) FILTER (WHERE COALESCE(o.is_paid, false) = false)::int AS unpaid_quantity,
+       SUM(oi.quantity * oi.price_at_purchase)::numeric AS total_revenue
+     FROM order_items oi
+     JOIN products p ON p.id = oi.product_id
+     JOIN orders o ON o.id = oi.order_id
+     WHERE ${conditions.join(' AND ')}
+     GROUP BY p.id, p.name, p.category, p.price
+     ORDER BY total_quantity_sold DESC, total_revenue DESC, p.name ASC`,
+    values
+  );
+
+  const products = res.rows.map((r) => ({
+    product_name: r.product_name,
+    category: r.category,
+    unit_price: Number(r.unit_price || 0),
+    total_quantity_sold: Number(r.total_quantity_sold || 0),
+    ...(includeUnpaid
+      ? {
+          paid_quantity: Number(r.paid_quantity || 0),
+          unpaid_quantity: Number(r.unpaid_quantity || 0),
+        }
+      : {}),
+    total_revenue: Math.round(Number(r.total_revenue || 0) * 100) / 100,
+  }));
+
+  const totalQuantity = products.reduce((sum, p) => sum + p.total_quantity_sold, 0);
+  const totalRevenue = Math.round(products.reduce((sum, p) => sum + p.total_revenue, 0) * 100) / 100;
+
+  return {
+    date_from: dateFrom,
+    date_to: dateTo,
+    search: search || null,
+    category: category || null,
+    include_unpaid: includeUnpaid,
+    product_count: products.length,
+    total_quantity_sold: totalQuantity,
+    total_revenue: totalRevenue,
+    products,
+  };
+}
+
 export async function getBottomProducts(restaurantId: string, params: DateFilter & { limit?: number } = {}) {
   const { currentBusinessDate } = await getRestaurantContext(restaurantId);
   const dateFrom = params.date_from || currentBusinessDate;

@@ -191,4 +191,111 @@ export class OrdersService {
       created_at: r.created_at,
     };
   }
+
+  /**
+   * Looks up full order details including all line items, variants, customizations,
+   * notes, totals, and timestamps by UUID or ticket number.
+   */
+  static async getOrderDetailsWithItems(restaurantId: string, orderIdOrTicket: string) {
+    const trimmed = String(orderIdOrTicket || '').replace(/^#/, '').trim();
+    if (!trimmed) throw new Error('Order ID or ticket number is required.');
+
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
+    const res = isUuid
+      ? await pool.query(
+          `SELECT id, ticket_number, customer_name, phone, table_number, order_type, status,
+                  subtotal::numeric, discount_amount::numeric, total_price::numeric,
+                  is_paid, payment_method, business_date::text,
+                  created_at, pending_at, preparing_at, ready_at, served_at, closed_at
+           FROM orders
+           WHERE id = $1 AND restaurant_id = $2
+           LIMIT 1`,
+          [trimmed, restaurantId]
+        )
+      : await pool.query(
+          `SELECT id, ticket_number, customer_name, phone, table_number, order_type, status,
+                  subtotal::numeric, discount_amount::numeric, total_price::numeric,
+                  is_paid, payment_method, business_date::text,
+                  created_at, pending_at, preparing_at, ready_at, served_at, closed_at
+           FROM orders
+           WHERE restaurant_id = $1 AND ticket_number = $2
+           ORDER BY created_at DESC
+           LIMIT 1`,
+          [restaurantId, Number(trimmed) || 0]
+        );
+
+    if (res.rows.length === 0) return null;
+    const o = res.rows[0];
+
+    const itemsRes = await pool.query(
+      `SELECT
+         oi.id,
+         oi.product_id,
+         COALESCE(p.name, 'Unknown Item') AS product_name,
+         COALESCE(p.category, 'General') AS category,
+         oi.quantity,
+         oi.price_at_purchase::numeric AS price_at_purchase,
+         COALESCE(oi.status, 'PENDING') AS status,
+         COALESCE(NULLIF(oi.counter, ''), p.counter, 'Kitchen') AS counter,
+         oi.notes,
+         oi.selected_variant,
+         oi.selected_customizations,
+         oi.customization_summary,
+         oi.prepared_at,
+         oi.ready_at,
+         oi.served_at
+       FROM order_items oi
+       LEFT JOIN products p ON p.id = oi.product_id
+       WHERE oi.order_id = $1
+       ORDER BY oi.id ASC`,
+      [o.id]
+    );
+
+    const items = itemsRes.rows.map((item) => {
+      const qty = Number(item.quantity || 0);
+      const unitPrice = Number(item.price_at_purchase || 0);
+      return {
+        id: item.id,
+        product_id: item.product_id,
+        product_name: item.product_name,
+        category: item.category,
+        quantity: qty,
+        price_at_purchase: unitPrice,
+        line_total: Math.round(qty * unitPrice * 100) / 100,
+        status: item.status,
+        counter: item.counter,
+        notes: item.notes || null,
+        selected_variant: item.selected_variant || null,
+        selected_customizations: item.selected_customizations || null,
+        customization_summary: item.customization_summary || null,
+        prepared_at: item.prepared_at || null,
+        ready_at: item.ready_at || null,
+        served_at: item.served_at || null,
+      };
+    });
+
+    return {
+      id: o.id,
+      ticket_number: Number(o.ticket_number),
+      customer_name: o.customer_name,
+      phone: o.phone || null,
+      table_number: o.table_number,
+      order_type: o.order_type,
+      status: o.status,
+      subtotal: o.subtotal !== null && o.subtotal !== undefined ? Number(o.subtotal) : null,
+      discount_amount: Number(o.discount_amount || 0),
+      total_price: Number(o.total_price || 0),
+      is_paid: Boolean(o.is_paid),
+      payment_method: o.payment_method,
+      business_date: o.business_date,
+      created_at: o.created_at,
+      pending_at: o.pending_at || null,
+      preparing_at: o.preparing_at || null,
+      ready_at: o.ready_at || null,
+      served_at: o.served_at || null,
+      closed_at: o.closed_at || null,
+      items_count: items.length,
+      items,
+    };
+  }
 }

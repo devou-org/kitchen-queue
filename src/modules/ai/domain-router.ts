@@ -23,6 +23,7 @@ export const DOMAIN_TOOLS: Record<AIDomain, readonly string[]> = {
     'getSalesTrend',
     'getHourlySales',
     'getTopProducts',
+    'getProductSales',
     'getBottomProducts',
     'getCategoryPerformance',
     'getAverageOrderValue',
@@ -40,7 +41,7 @@ export const DOMAIN_TOOLS: Record<AIDomain, readonly string[]> = {
     'reorderCategories',
     'reorderMenuItems',
   ],
-  orders: ['listOrders', 'getOrderStatus', 'getOrderAndKitchenTimingAnalytics'],
+  orders: ['listOrders', 'getOrderStatus', 'getOrderDetails', 'getOrderAndKitchenTimingAnalytics'],
   finance: [
     'getFinanceSummary',
     'listFinanceTransactions',
