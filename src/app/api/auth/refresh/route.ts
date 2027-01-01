@@ -4,6 +4,12 @@ import { jwtVerify } from 'jose';
 import sql from '@/lib/db';
 import { checkRestaurantOperatingHours } from '@/lib/operating-hours';
 import { withObservability } from '@/lib/observability';
+import {
+  clearAuthCookie,
+  getAuthCookieOptions,
+  setAdminAuthCookies,
+  setStaffAuthCookies,
+} from '@/lib/auth-cookies';
 
 const JWT_SECRET = new TextEncoder().encode(
   process.env.JWT_SECRET || 'fallback-secret-change-in-production-32chars!!'
@@ -56,23 +62,7 @@ async function _POST(request: NextRequest) {
         },
       });
 
-      response.cookies.set('admin_token', token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 24 * 60 * 60, // 1 day
-        path: '/',
-      });
-
-      response.cookies.set('admin_refresh_token', newRefreshToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 90 * 24 * 60 * 60, // 90 days
-        path: '/',
-      });
-
-      response.cookies.set('admin_logged_in', '1', { httpOnly: false, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 90 * 24 * 60 * 60, path: '/' });
+      setAdminAuthCookies(response, token, newRefreshToken);
 
       return response;
     }
@@ -122,27 +112,7 @@ async function _POST(request: NextRequest) {
         },
       });
 
-      response.cookies.set('admin_token', token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 24 * 60 * 60,
-        path: '/',
-      });
-      response.cookies.set('admin_logged_in', '1', {
-        httpOnly: false,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 90 * 24 * 60 * 60,
-        path: '/',
-      });
-      response.cookies.set('admin_refresh_token', newRefreshToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 90 * 24 * 60 * 60,
-        path: '/',
-      });
+      setAdminAuthCookies(response, token, newRefreshToken);
 
       return response;
     }
@@ -169,10 +139,10 @@ async function _POST(request: NextRequest) {
             },
             { status: 403 }
           );
-          deniedRes.cookies.delete('admin_token');
-          deniedRes.cookies.delete('staff_token');
-          deniedRes.cookies.delete('admin_logged_in');
-          deniedRes.cookies.delete('admin_refresh_token');
+          clearAuthCookie(deniedRes, 'admin_token');
+          clearAuthCookie(deniedRes, 'staff_token');
+          clearAuthCookie(deniedRes, 'admin_logged_in', { httpOnly: false });
+          clearAuthCookie(deniedRes, 'admin_refresh_token');
           return deniedRes;
         }
       }
@@ -230,22 +200,7 @@ async function _POST(request: NextRequest) {
         },
       });
 
-      response.cookies.set('admin_token', token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 24 * 60 * 60,
-        path: '/',
-      });
-      response.cookies.set('admin_logged_in', '1', { httpOnly: false, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 90 * 24 * 60 * 60, path: '/' });
-      response.cookies.set('staff_token', token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 24 * 60 * 60, path: '/' });
-      response.cookies.set('admin_refresh_token', newRefreshToken, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 90 * 24 * 60 * 60,
-        path: '/',
-      });
+      setStaffAuthCookies(response, token, newRefreshToken);
 
       return response;
     }
@@ -287,21 +242,9 @@ async function _POST(request: NextRequest) {
       },
     });
 
-    response.cookies.set('auth_token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 24 * 60 * 60, // 1 day
-      path: '/',
-    });
+    response.cookies.set('auth_token', token, getAuthCookieOptions(24 * 60 * 60));
 
-    response.cookies.set('refresh_token', newRefreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 365 * 24 * 60 * 60, // 365 days
-      path: '/',
-    });
+    response.cookies.set('refresh_token', newRefreshToken, getAuthCookieOptions(365 * 24 * 60 * 60));
 
     return response;
   } catch (error) {

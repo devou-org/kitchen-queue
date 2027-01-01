@@ -4,8 +4,22 @@ import { getAdminByEmail, getStaffByEmail, getRestaurantById } from '@/lib/db';
 import { checkRestaurantOperatingHours } from '@/lib/operating-hours';
 import sql from '@/lib/db';
 import { withObservability } from '@/lib/observability';
+import {
+  getAuthCorsHeaders,
+  getAuthCookieOptions,
+  setAdminAuthCookies,
+  setStaffAuthCookies,
+} from '@/lib/auth-cookies';
+
+async function _OPTIONS(request: NextRequest) {
+  return new NextResponse(null, {
+    status: 204,
+    headers: getAuthCorsHeaders(request),
+  });
+}
 
 async function _POST(request: NextRequest) {
+  const corsHeaders = getAuthCorsHeaders(request);
   try {
     const body = await request.json().catch(() => ({}));
     const { email, password } = body;
@@ -13,7 +27,7 @@ async function _POST(request: NextRequest) {
     if (!email || !password) {
       return NextResponse.json(
         { success: false, error: 'Email and password are required' },
-        { status: 400 }
+        { status: 400, headers: corsHeaders }
       );
     }
 
@@ -33,28 +47,30 @@ async function _POST(request: NextRequest) {
             isSuperAdmin: true,
           } as any, '8h');
 
-          const response = NextResponse.json({
-            success: true,
-            token,
-            role: 'SUPER_ADMIN',
-            redirect_url: '/super-admin',
-            user: {
-              id: admin.id,
-              email: userEmail,
-              name: 'Super Admin',
+          const response = NextResponse.json(
+            {
+              success: true,
+              token,
               role: 'SUPER_ADMIN',
-              is_super_admin: true,
-              is_admin: true,
+              redirect_url: '/super-admin',
+              user: {
+                id: admin.id,
+                email: userEmail,
+                name: 'Super Admin',
+                role: 'SUPER_ADMIN',
+                is_super_admin: true,
+                is_admin: true,
+              },
             },
-          });
+            { headers: corsHeaders }
+          );
 
-          response.cookies.set('super_admin_token', token, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: 'lax',
-            maxAge: 8 * 60 * 60,
-            path: '/',
-          });
+          // Keep super_admin_token strictly host-only (never shared across subdomains)
+          response.cookies.set(
+            'super_admin_token',
+            token,
+            getAuthCookieOptions(8 * 60 * 60, { hostOnly: true })
+          );
 
           return response;
         }
@@ -97,48 +113,29 @@ async function _POST(request: NextRequest) {
 
         const redirectUrl = `/${slug}/admin/orders`;
 
-        const response = NextResponse.json({
-          success: true,
-          token,
-          slug,
-          redirect_url: redirectUrl,
-          user: {
-            id: admin.id || 'admin-system',
-            email: userEmail,
-            name: restaurant?.name ? `${restaurant.name} Admin` : 'System Admin',
-            role: 'ADMIN',
-            permissions: ['*'],
-            is_admin: true,
-            restaurant_id: restaurant?.id || admin.restaurant_id,
-            restaurant_slug: slug,
-            restaurant_name: restaurant?.name,
+        const response = NextResponse.json(
+          {
+            success: true,
+            token,
+            slug,
+            redirect_url: redirectUrl,
+            user: {
+              id: admin.id || 'admin-system',
+              email: userEmail,
+              name: restaurant?.name ? `${restaurant.name} Admin` : 'System Admin',
+              role: 'ADMIN',
+              permissions: ['*'],
+              is_admin: true,
+              restaurant_id: restaurant?.id || admin.restaurant_id,
+              restaurant_slug: slug,
+              restaurant_name: restaurant?.name,
+            },
           },
-        });
+          { headers: corsHeaders }
+        );
 
-        // Set auth cookies
-        response.cookies.set('admin_token', token, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 24 * 60 * 60,
-          path: '/',
-        });
-
-        response.cookies.set('admin_logged_in', '1', {
-          httpOnly: false,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 90 * 24 * 60 * 60,
-          path: '/',
-        });
-
-        response.cookies.set('admin_refresh_token', refreshToken, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 90 * 24 * 60 * 60,
-          path: '/',
-        });
+        // Set auth cookies (uses COOKIE_DOMAIN env var when configured, host-only otherwise)
+        setAdminAuthCookies(response, token, refreshToken);
 
         return response;
       }
@@ -158,7 +155,7 @@ async function _POST(request: NextRequest) {
                 code: 'OUTSIDE_OPERATING_HOURS',
                 error: 'Staff login is unavailable outside operating hours',
               },
-              { status: 403 }
+              { status: 403, headers: corsHeaders }
             );
           }
         }
@@ -212,58 +209,31 @@ async function _POST(request: NextRequest) {
           redirectUrl = `/${slug}/staff/menu`;
         }
 
-        const response = NextResponse.json({
-          success: true,
-          token,
-          slug,
-          redirect_url: redirectUrl,
-          user: {
-            id: staff.id,
-            email: staff.email,
-            name: staff.name,
-            role: roleName,
-            role_id: staff.role_id,
-            permissions: permissions,
-            is_admin: false,
-            is_staff: true,
-            restaurant_id: staff.restaurant_id,
-            restaurant_slug: slug,
-            restaurant_name: restaurant?.name,
+        const response = NextResponse.json(
+          {
+            success: true,
+            token,
+            slug,
+            redirect_url: redirectUrl,
+            user: {
+              id: staff.id,
+              email: staff.email,
+              name: staff.name,
+              role: roleName,
+              role_id: staff.role_id,
+              permissions: permissions,
+              is_admin: false,
+              is_staff: true,
+              restaurant_id: staff.restaurant_id,
+              restaurant_slug: slug,
+              restaurant_name: restaurant?.name,
+            },
           },
-        });
+          { headers: corsHeaders }
+        );
 
-        // Set cookies
-        response.cookies.set('admin_token', token, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 24 * 60 * 60,
-          path: '/',
-        });
-
-        response.cookies.set('staff_token', token, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 24 * 60 * 60,
-          path: '/',
-        });
-
-        response.cookies.set('admin_logged_in', '1', {
-          httpOnly: false,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 90 * 24 * 60 * 60,
-          path: '/',
-        });
-
-        response.cookies.set('admin_refresh_token', refreshToken, {
-          httpOnly: true,
-          secure: process.env.NODE_ENV === 'production',
-          sameSite: 'lax',
-          maxAge: 90 * 24 * 60 * 60,
-          path: '/',
-        });
+        // Set cookies (uses COOKIE_DOMAIN env var when configured, host-only otherwise)
+        setStaffAuthCookies(response, token, refreshToken);
 
         return response;
       }
@@ -271,15 +241,16 @@ async function _POST(request: NextRequest) {
 
     return NextResponse.json(
       { success: false, error: 'Invalid email or password' },
-      { status: 401 }
+      { status: 401, headers: corsHeaders }
     );
   } catch (error) {
     console.error('Centralized login error:', error);
     return NextResponse.json(
       { success: false, error: 'An unexpected error occurred during login' },
-      { status: 500 }
+      { status: 500, headers: corsHeaders }
     );
   }
 }
 
+export const OPTIONS = withObservability('/api/auth/centralized-login', _OPTIONS);
 export const POST = withObservability('/api/auth/centralized-login', _POST);

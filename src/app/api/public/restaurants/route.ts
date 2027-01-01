@@ -1,23 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createRestaurant, seedDefaultRoles, pool } from '@/lib/db';
-import { hashPassword } from '@/lib/auth';
+import { hashPassword, generateAccessToken, generateRefreshToken } from '@/lib/auth';
 import { SubscriptionService, SaaSProductId, SaaSPlanTier, BillingCycle } from '@/modules/billing/subscription.service';
 import { AuthTokenService } from '@/modules/auth/auth-token.service';
 import { emailService } from '@/modules/email/email.service';
 import { QueueService } from '@/modules/queue/queue.service';
 import { withObservability } from '@/lib/observability';
-
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
-};
+import { getAuthCorsHeaders, setAdminAuthCookies } from '@/lib/auth-cookies';
 
 // Handle OPTIONS for CORS preflight
-async function _OPTIONS() {
+async function _OPTIONS(request: NextRequest) {
   return new NextResponse(null, {
     status: 204,
-    headers: corsHeaders,
+    headers: getAuthCorsHeaders(request),
   });
 }
 
@@ -36,6 +31,7 @@ function slugify(text: string): string {
 
 // POST /api/public/restaurants - Public Onboarding API (No auth/token required)
 async function _POST(request: NextRequest) {
+  const corsHeaders = getAuthCorsHeaders(request);
   try {
     const body = await request.json();
     const {
@@ -287,25 +283,32 @@ async function _POST(request: NextRequest) {
     const passwordHash = await hashPassword(admin_password);
     const ownerName = admin_name ? String(admin_name).trim() : `${restaurantName} Owner`;
 
+    let createdAdminId: string | undefined;
     try {
-      await pool.query(
+      const adminInsert = await pool.query(
         `INSERT INTO admins (email, password, name, restaurant_id, is_super_admin, is_email_verified, email_verified_at)
-         VALUES ($1, $2, $3, $4, false, $5, $6)`,
+         VALUES ($1, $2, $3, $4, false, $5, $6)
+         RETURNING id`,
         [emailTrimmed, passwordHash, ownerName, restaurant.id, isEmailVerified, isEmailVerified ? new Date().toISOString() : null]
       );
+      createdAdminId = adminInsert.rows[0]?.id;
     } catch (adminErr: any) {
       try {
-        await pool.query(
+        const adminInsert = await pool.query(
           `INSERT INTO admins (email, password, name, restaurant_id, is_super_admin)
-           VALUES ($1, $2, $3, $4, false)`,
+           VALUES ($1, $2, $3, $4, false)
+           RETURNING id`,
           [emailTrimmed, passwordHash, ownerName, restaurant.id]
         );
+        createdAdminId = adminInsert.rows[0]?.id;
       } catch {
-        await pool.query(
+        const adminInsert = await pool.query(
           `INSERT INTO admins (email, password, restaurant_id, is_super_admin)
-           VALUES ($1, $2, $3, false)`,
+           VALUES ($1, $2, $3, false)
+           RETURNING id`,
           [emailTrimmed, passwordHash, restaurant.id]
         );
+        createdAdminId = adminInsert.rows[0]?.id;
       }
       if (isEmailVerified) {
         await AuthTokenService.markAdminEmailVerified(emailTrimmed).catch(() => {});
@@ -325,10 +328,19 @@ async function _POST(request: NextRequest) {
     // 14. Seed Default Queue Statuses (Pending, Seated, Cancelled)
     await QueueService.seedDefaultQueueStatuses(restaurant.id);
 
-    // 15. Return Comprehensive Success Response
-    return NextResponse.json(
+    // 15. Return Comprehensive Success Response (and auto-login via cookies ONLY if email is verified)
+    const defaultRedirect =
+      normalizedProduct === 'DIGITAL_MENU'
+        ? `/${restaurant.slug}/admin/products`
+        : normalizedProduct === 'QUEUE_MANAGEMENT'
+        ? `/${restaurant.slug}/admin/queue`
+        : `/${restaurant.slug}/admin/orders`;
+
+    const response = NextResponse.json(
       {
         success: true,
+        auto_logged_in: isEmailVerified,
+        redirect_url: isEmailVerified ? defaultRedirect : `/${restaurant.slug}/admin/login`,
         message: normalizedProduct === 'POS'
           ? 'Restaurant onboarded successfully with a 14-day full-featured Premium free trial'
           : `Restaurant onboarded successfully with standalone ${normalizedProduct === 'DIGITAL_MENU' ? 'Digital Menu' : 'Q Management'}`,
@@ -359,6 +371,32 @@ async function _POST(request: NextRequest) {
       },
       { status: 201, headers: corsHeaders }
     );
+
+    if (isEmailVerified && createdAdminId) {
+      const token = await generateAccessToken(
+        {
+          userId: createdAdminId,
+          email: emailTrimmed,
+          name: ownerName,
+          isAdmin: true,
+          permissions: ['*'],
+          restaurantId: restaurant.id,
+          restaurantSlug: restaurant.slug,
+          restaurantName: restaurant.name,
+        },
+        '1d'
+      );
+      const refreshToken = await generateRefreshToken(
+        {
+          userId: createdAdminId,
+          tokenVersion: 1,
+        },
+        '90d'
+      );
+      setAdminAuthCookies(response, token, refreshToken);
+    }
+
+    return response;
   } catch (error: any) {
     console.error('Public restaurant onboarding error:', error);
     return NextResponse.json(
