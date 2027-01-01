@@ -2,7 +2,13 @@
 
 import React, { useState, useMemo } from 'react';
 import { ArrowUpDown, Search, ChevronLeft, ChevronRight } from 'lucide-react';
-import type { AITableColumn } from '@/modules/ai/ui/ai-ui-builder';
+
+export interface AITableColumn {
+  key: string;
+  label: string;
+  format?: 'text' | 'currency' | 'number' | 'percent' | 'date' | 'badge';
+  align?: 'left' | 'right' | 'center';
+}
 
 function formatCell(val: any, format?: AITableColumn['format']) {
   if (val === null || val === undefined || val === '') return '—';
@@ -13,8 +19,21 @@ function formatCell(val: any, format?: AITableColumn['format']) {
       return Number(val).toLocaleString('en-IN');
     case 'percent':
       return `${Number(val).toFixed(1)}%`;
-    case 'date':
-      return String(val).split('T')[0];
+    case 'date': {
+      const raw = String(val).split('T')[0].trim();
+      const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+      if (isoMatch) {
+        return `${isoMatch[3]}-${isoMatch[2]}-${isoMatch[1]}`;
+      }
+      const parsed = new Date(val);
+      if (!Number.isNaN(parsed.getTime())) {
+        const dd = String(parsed.getDate()).padStart(2, '0');
+        const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+        const yyyy = parsed.getFullYear();
+        return `${dd}-${mm}-${yyyy}`;
+      }
+      return raw;
+    }
     default:
       return String(val);
   }

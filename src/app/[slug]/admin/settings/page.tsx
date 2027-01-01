@@ -5,7 +5,7 @@ import { toast, Toaster } from 'react-hot-toast';
 import { useRestaurant, invalidateRestaurantCache } from '@/hooks/useRestaurant';
 import PhoneInput from 'react-phone-number-input';
 import 'react-phone-number-input/style.css';
-import { Store, Eye, Tag, Sparkles, Receipt, MapPin, Navigation, Compass, Loader2, KeyRound, Mail, Lock, ShieldCheck, EyeOff, Save, Printer, ChevronDown, ChevronRight, ChevronsUpDown, UtensilsCrossed, QrCode, Power, ChefHat, Monitor, CheckCircle2 } from 'lucide-react';
+import { Store, Eye, Tag, Sparkles, Receipt, MapPin, Navigation, Compass, Loader2, KeyRound, Mail, Lock, ShieldCheck, EyeOff, Save, Printer, ChevronDown, ChevronRight, ChevronsUpDown, UtensilsCrossed, QrCode, Power, ChefHat, Monitor, CheckCircle2, Check } from 'lucide-react';
 import { AdminContentWrapper } from '@/components/AdminContentWrapper';
 import { AdminPageHeader } from '@/components/AdminPageHeader';
 import { LayoutMaximizeToggle } from '@/components/LayoutMaximizeToggle';
@@ -726,6 +726,16 @@ export default function AdminSettings() {
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                 <div>
+                  <RestaurantLogoUploader
+                    value={logoUrl}
+                    onChange={setLogoUrl}
+                    restaurantName={name}
+                    primaryColor={primaryColor}
+                    disabled={saving}
+                  />
+                </div>
+
+                <div>
                   <label style={S.label}>Restaurant Name *</label>
                   <input
                     type="text" required value={name} onChange={e => setName(e.target.value)}
@@ -758,16 +768,6 @@ export default function AdminSettings() {
                       margin-right: 8px;
                     }
                   `}</style>
-                </div>
-
-                <div>
-                  <RestaurantLogoUploader
-                    value={logoUrl}
-                    onChange={setLogoUrl}
-                    restaurantName={name}
-                    primaryColor={primaryColor}
-                    disabled={saving}
-                  />
                 </div>
 
                 <div>
@@ -841,424 +841,315 @@ export default function AdminSettings() {
             >
               <p style={{ ...S.cardDesc, marginBottom: '16px' }}>Configure customer-facing header text, layout style, and brand colors.</p>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                <div>
-                  <label style={S.label}>Menu Header Title</label>
-                  <input
-                    type="text" value={menuTitle} onChange={e => setMenuTitle(e.target.value)}
-                    style={S.input} placeholder="e.g. Today's Specials"
-                  />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                {/* 1. Menu Content */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 800, color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.04em', borderBottom: '1px solid #f1f5f9', paddingBottom: '6px' }}>
+                    Menu Content
+                  </div>
+                  <div>
+                    <label style={S.label}>Menu Header Title</label>
+                    <input
+                      type="text" value={menuTitle} onChange={e => setMenuTitle(e.target.value)}
+                      style={S.input} placeholder="e.g. Today's Specials"
+                    />
+                  </div>
+
+                  <div>
+                    <label style={S.label}>Menu Header Description</label>
+                    <textarea
+                      value={menuDescription} onChange={e => setMenuDescription(e.target.value)}
+                      style={{ ...S.input, height: '70px', resize: 'vertical' }}
+                      placeholder="e.g. Hand-curated coastal delicacies prepared with traditional recipes."
+                    />
+                  </div>
                 </div>
 
-                <div>
-                  <label style={S.label}>Menu Header Description</label>
-                  <textarea
-                    value={menuDescription} onChange={e => setMenuDescription(e.target.value)}
-                    style={{ ...S.input, height: '70px', resize: 'vertical' }}
-                    placeholder="e.g. Hand-curated coastal delicacies prepared with traditional recipes."
-                  />
-                </div>
-
-                <div>
-                  <label style={S.label}>Bill Footer Message</label>
-                  <textarea
-                    value={billFooterMessage} onChange={e => setBillFooterMessage(e.target.value)}
-                    style={{ ...S.input, height: '84px', resize: 'vertical' }}
-                    placeholder={"Thank you for visiting!\nVisit us again!\nWe appreciate your business."}
-                  />
-                  <p style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
-                    Printed at the bottom of every customer bill (supports multiple lines). Leave blank for the default message.
-                  </p>
-                </div>
-
-                {/* Bill Header Display (ESC/POS) */}
-                <div>
-                  <label style={S.label}>Printed Bill Top Header</label>
-                  <p style={{ fontSize: '11px', color: '#64748b', marginTop: '-4px', marginBottom: '10px' }}>
-                    Choose whether the printed bill shows both logo and name, only the restaurant name, or only the logo.
-                  </p>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
-                    {(
-                      [
-                        {
-                          value: 'BOTH',
-                          label: 'Logo & Name',
-                          desc: 'Shows brand logo followed by text name',
-                        },
-                        {
-                          value: 'NAME',
-                          label: 'Name Only',
-                          desc: 'Text-only header, ideal for standard printers',
-                        },
-                        {
-                          value: 'LOGO',
-                          label: 'Logo Only',
-                          desc: 'Shows only your brand logo mark',
-                        },
-                      ] as const
-                    ).map((opt) => {
-                      const active = billHeaderDisplay === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setBillHeaderDisplay(opt.value)}
-                          style={{
-                            padding: '12px 14px',
-                            borderRadius: '10px',
-                            border: active ? `2px solid ${primaryColor}` : '1px solid #cbd5e1',
-                            background: active ? `${primaryColor}12` : '#ffffff',
-                            color: '#1e293b',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: '10px',
-                            textAlign: 'left',
-                            transition: 'all 0.15s ease',
-                            boxSizing: 'border-box',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', flex: 1, minWidth: 0 }}>
-                            <span
-                              style={{
-                                width: '16px',
-                                height: '16px',
-                                marginTop: '1px',
-                                borderRadius: '50%',
-                                border: active ? 'none' : '1.5px solid #cbd5e1',
-                                backgroundColor: active ? primaryColor : '#ffffff',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                flexShrink: 0,
-                                color: '#ffffff',
-                                fontSize: '10px',
-                                fontWeight: 800,
-                                lineHeight: 1,
-                              }}
-                            >
-                              {active ? '✓' : ''}
-                            </span>
-                            <div style={{ minWidth: 0 }}>
-                              <div style={{ fontWeight: 700, fontSize: '13px', color: active ? primaryColor : '#1e293b', lineHeight: '18px' }}>
-                                {opt.label}
-                              </div>
-                              <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px', lineHeight: 1.35 }}>
-                                {opt.desc}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Mini Receipt Preview */}
-                          <div
+                {/* 2. Menu Appearance */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 800, color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.04em', borderBottom: '1px solid #f1f5f9', paddingBottom: '6px' }}>
+                    Menu Appearance
+                  </div>
+                  {/* Menu Layout Switcher */}
+                  <div>
+                    <label style={S.label}>Digital Menu Card Layout</label>
+                    <p style={{ fontSize: '11px', color: '#64748b', marginTop: '-4px', marginBottom: '10px' }}>
+                      Choose how items are displayed on the customer's mobile menu screen.
+                    </p>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+                      {(
+                        [
+                          { value: 'LIST', label: 'Horizontal List', desc: 'Compact rows with image on the right' },
+                          { value: 'GRID', label: '2-Column Grid', desc: 'Visual cards arranged side by side' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = menuLayout === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setMenuLayout(opt.value)}
                             style={{
-                              width: '68px',
-                              height: '54px',
-                              borderRadius: '6px',
-                              border: '1px solid #e2e8f0',
-                              backgroundColor: '#ffffff',
-                              padding: '5px 4px',
+                              padding: '12px 14px',
+                              borderRadius: '10px',
+                              border: active ? `2px solid ${primaryColor}` : '1px solid #cbd5e1',
+                              background: active ? `${primaryColor}12` : '#ffffff',
+                              color: '#1e293b',
+                              cursor: 'pointer',
                               display: 'flex',
-                              flexDirection: 'column',
                               alignItems: 'center',
-                              justifyContent: 'center',
-                              gap: '3px',
-                              flexShrink: 0,
-                              boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
+                              justifyContent: 'space-between',
+                              gap: '10px',
+                              textAlign: 'left',
+                              transition: 'all 0.15s ease',
+                              boxSizing: 'border-box',
                             }}
                           >
-                            {opt.value === 'BOTH' && (
-                              <>
-                                {logoUrl ? (
+                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', flex: 1, minWidth: 0 }}>
+                              <span
+                                style={{
+                                  width: '16px',
+                                  height: '16px',
+                                  marginTop: '1px',
+                                  borderRadius: '50%',
+                                  border: active ? 'none' : '1.5px solid #cbd5e1',
+                                  backgroundColor: active ? primaryColor : '#ffffff',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flexShrink: 0,
+                                  color: '#ffffff',
+                                  fontSize: '10px',
+                                  fontWeight: 800,
+                                  lineHeight: 1,
+                                }}
+                              >
+                                {active ? <Check size={10} strokeWidth={3} /> : null}
+                              </span>
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontWeight: 700, fontSize: '13px', color: active ? primaryColor : '#1e293b', lineHeight: '18px' }}>
+                                  {opt.label}
+                                </div>
+                                <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px', lineHeight: 1.35 }}>
+                                  {opt.desc}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Mini Layout Preview */}
+                            <div
+                              style={{
+                                width: '68px',
+                                height: '48px',
+                                borderRadius: '6px',
+                                border: '1px solid #e2e8f0',
+                                backgroundColor: '#f8fafc',
+                                padding: '5px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                justifyContent: 'center',
+                                gap: '4px',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {opt.value === 'GRID' ? (
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px' }}>
+                                  {[1, 2].map((i) => (
+                                    <div key={i} style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '3px', padding: '3px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                                      <div style={{ height: '14px', backgroundColor: '#f1f5f9', borderRadius: '2px' }} />
+                                      <div style={{ height: '3px', width: '70%', backgroundColor: primaryColor, borderRadius: '2px' }} />
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                  {[1, 2].map((i) => (
+                                    <div key={i} style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '3px', padding: '3px 4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                                      <div style={{ height: '3px', width: '60%', backgroundColor: primaryColor, borderRadius: '2px' }} />
+                                      <div style={{ width: '8px', height: '8px', backgroundColor: '#f1f5f9', borderRadius: '2px' }} />
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Theme Colors Configuration */}
+                  <div style={{ padding: '16px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                    <div>
+                      <label style={S.label}>Primary Brand Color</label>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '6px', maxWidth: '320px' }}>
+                        <input type="color" value={primaryColor} onChange={e => setPrimaryColor(e.target.value)} style={S.colorSwatch} />
+                        <input type="text" value={primaryColor} onChange={e => setPrimaryColor(e.target.value)} maxLength={7} style={S.colorInput} placeholder="#971345" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Printed Bill Customization (Hidden in standalone Digital Menu / Queue modes) */}
+                {!isStandalone && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 800, color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.04em', borderBottom: '1px solid #f1f5f9', paddingBottom: '6px' }}>
+                    Printed Bill Customization
+                  </div>
+                  {/* Bill Header Display (ESC/POS) */}
+                  <div>
+                    <label style={S.label}>Printed Bill Top Header</label>
+                    <p style={{ fontSize: '11px', color: '#64748b', marginTop: '-4px', marginBottom: '10px' }}>
+                      Choose whether the printed bill shows both logo and name, only the restaurant name, or only the logo.
+                    </p>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
+                      {(
+                        [
+                          {
+                            value: 'BOTH',
+                            label: 'Logo & Name',
+                            desc: 'Shows brand logo followed by text name',
+                          },
+                          {
+                            value: 'NAME',
+                            label: 'Name Only',
+                            desc: 'Text-only header, ideal for standard printers',
+                          },
+                          {
+                            value: 'LOGO',
+                            label: 'Logo Only',
+                            desc: 'Shows only your brand logo mark',
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const active = billHeaderDisplay === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setBillHeaderDisplay(opt.value)}
+                            style={{
+                              padding: '12px 14px',
+                              borderRadius: '10px',
+                              border: active ? `2px solid ${primaryColor}` : '1px solid #cbd5e1',
+                              background: active ? `${primaryColor}12` : '#ffffff',
+                              color: '#1e293b',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '10px',
+                              textAlign: 'left',
+                              transition: 'all 0.15s ease',
+                              boxSizing: 'border-box',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', flex: 1, minWidth: 0 }}>
+                              <span
+                                style={{
+                                  width: '16px',
+                                  height: '16px',
+                                  marginTop: '1px',
+                                  borderRadius: '50%',
+                                  border: active ? 'none' : '1.5px solid #cbd5e1',
+                                  backgroundColor: active ? primaryColor : '#ffffff',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flexShrink: 0,
+                                  color: '#ffffff',
+                                  fontSize: '10px',
+                                  fontWeight: 800,
+                                  lineHeight: 1,
+                                }}
+                              >
+                                {active ? <Check size={10} strokeWidth={3} /> : null}
+                              </span>
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontWeight: 700, fontSize: '13px', color: active ? primaryColor : '#1e293b', lineHeight: '18px' }}>
+                                  {opt.label}
+                                </div>
+                                <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px', lineHeight: 1.35 }}>
+                                  {opt.desc}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Mini Receipt Preview */}
+                            <div
+                              style={{
+                                width: '68px',
+                                height: '54px',
+                                borderRadius: '6px',
+                                border: '1px solid #e2e8f0',
+                                backgroundColor: '#ffffff',
+                                padding: '5px 4px',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '3px',
+                                flexShrink: 0,
+                                boxShadow: '0 1px 2px rgba(0,0,0,0.03)',
+                              }}
+                            >
+                              {opt.value === 'BOTH' && (
+                                <>
+                                  {logoUrl ? (
+                                    <img
+                                      src={logoUrl}
+                                      alt="Logo"
+                                      style={{ width: '24px', height: '18px', objectFit: 'contain', filter: 'grayscale(100%)' }}
+                                    />
+                                  ) : (
+                                    <div style={{ width: '20px', height: '14px', borderRadius: '2px', backgroundColor: '#1e293b' }} />
+                                  )}
+                                  <div style={{ fontSize: '6.5px', fontWeight: 800, color: '#0f172a', lineHeight: 1, maxWidth: '58px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {restaurant?.name || 'Restaurant'}
+                                  </div>
+                                </>
+                              )}
+                              {opt.value === 'NAME' && (
+                                <div style={{ fontSize: '7px', fontWeight: 800, color: '#0f172a', lineHeight: 1.1, textAlign: 'center', maxWidth: '58px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {restaurant?.name || 'Restaurant'}
+                                </div>
+                              )}
+                              {opt.value === 'LOGO' && (
+                                logoUrl ? (
                                   <img
                                     src={logoUrl}
                                     alt="Logo"
-                                    style={{ width: '24px', height: '18px', objectFit: 'contain', filter: 'grayscale(100%)' }}
+                                    style={{ width: '38px', height: '26px', objectFit: 'contain', filter: 'grayscale(100%)' }}
                                   />
                                 ) : (
-                                  <div style={{ width: '20px', height: '14px', borderRadius: '2px', backgroundColor: '#1e293b' }} />
-                                )}
-                                <div style={{ fontSize: '6.5px', fontWeight: 800, color: '#0f172a', lineHeight: 1, maxWidth: '58px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                  {restaurant?.name || 'Restaurant'}
-                                </div>
-                              </>
-                            )}
-                            {opt.value === 'NAME' && (
-                              <div style={{ fontSize: '7px', fontWeight: 800, color: '#0f172a', lineHeight: 1.1, textAlign: 'center', maxWidth: '58px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {restaurant?.name || 'Restaurant'}
-                              </div>
-                            )}
-                            {opt.value === 'LOGO' && (
-                              logoUrl ? (
-                                <img
-                                  src={logoUrl}
-                                  alt="Logo"
-                                  style={{ width: '38px', height: '26px', objectFit: 'contain', filter: 'grayscale(100%)' }}
-                                />
-                              ) : (
-                                <div style={{ width: '26px', height: '20px', borderRadius: '3px', backgroundColor: '#1e293b' }} />
-                              )
-                            )}
-                            <div style={{ width: '46px', height: '2px', backgroundColor: '#e2e8f0', marginTop: '2px' }} />
-                            <div style={{ width: '36px', height: '2px', backgroundColor: '#e2e8f0' }} />
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Menu Layout Switcher */}
-                <div>
-                  <label style={S.label}>Digital Menu Card Layout</label>
-                  <p style={{ fontSize: '11px', color: '#64748b', marginTop: '-4px', marginBottom: '10px' }}>
-                    Choose how items are displayed on the customer's mobile menu screen.
-                  </p>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-                    {(
-                      [
-                        { value: 'LIST', label: 'Horizontal List', desc: 'Compact rows with image on the right' },
-                        { value: 'GRID', label: '2-Column Grid', desc: 'Visual cards arranged side by side' },
-                      ] as const
-                    ).map((opt) => {
-                      const active = menuLayout === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setMenuLayout(opt.value)}
-                          style={{
-                            padding: '12px 14px',
-                            borderRadius: '10px',
-                            border: active ? `2px solid ${primaryColor}` : '1px solid #cbd5e1',
-                            background: active ? `${primaryColor}12` : '#ffffff',
-                            color: '#1e293b',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: '10px',
-                            textAlign: 'left',
-                            transition: 'all 0.15s ease',
-                            boxSizing: 'border-box',
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', flex: 1, minWidth: 0 }}>
-                            <span
-                              style={{
-                                width: '16px',
-                                height: '16px',
-                                marginTop: '1px',
-                                borderRadius: '50%',
-                                border: active ? 'none' : '1.5px solid #cbd5e1',
-                                backgroundColor: active ? primaryColor : '#ffffff',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                flexShrink: 0,
-                                color: '#ffffff',
-                                fontSize: '10px',
-                                fontWeight: 800,
-                                lineHeight: 1,
-                              }}
-                            >
-                              {active ? '✓' : ''}
-                            </span>
-                            <div style={{ minWidth: 0 }}>
-                              <div style={{ fontWeight: 700, fontSize: '13px', color: active ? primaryColor : '#1e293b', lineHeight: '18px' }}>
-                                {opt.label}
-                              </div>
-                              <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px', lineHeight: 1.35 }}>
-                                {opt.desc}
-                              </div>
+                                  <div style={{ width: '26px', height: '20px', borderRadius: '3px', backgroundColor: '#1e293b' }} />
+                                )
+                              )}
+                              <div style={{ width: '46px', height: '2px', backgroundColor: '#e2e8f0', marginTop: '2px' }} />
+                              <div style={{ width: '36px', height: '2px', backgroundColor: '#e2e8f0' }} />
                             </div>
-                          </div>
-
-                          {/* Mini Layout Preview */}
-                          <div
-                            style={{
-                              width: '68px',
-                              height: '48px',
-                              borderRadius: '6px',
-                              border: '1px solid #e2e8f0',
-                              backgroundColor: '#f8fafc',
-                              padding: '5px',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              justifyContent: 'center',
-                              gap: '4px',
-                              flexShrink: 0,
-                            }}
-                          >
-                            {opt.value === 'GRID' ? (
-                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px' }}>
-                                {[1, 2].map((i) => (
-                                  <div key={i} style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '3px', padding: '3px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                                    <div style={{ height: '14px', backgroundColor: '#f1f5f9', borderRadius: '2px' }} />
-                                    <div style={{ height: '3px', width: '70%', backgroundColor: primaryColor, borderRadius: '2px' }} />
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                {[1, 2].map((i) => (
-                                  <div key={i} style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '3px', padding: '3px 4px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
-                                    <div style={{ height: '3px', width: '60%', backgroundColor: primaryColor, borderRadius: '2px' }} />
-                                    <div style={{ width: '8px', height: '8px', backgroundColor: '#f1f5f9', borderRadius: '2px' }} />
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
 
-                {/* Theme Colors Configuration */}
-                <div style={{ padding: '16px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                   <div>
-                    <label style={S.label}>Primary Brand Color</label>
-                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginTop: '6px', maxWidth: '320px' }}>
-                      <input type="color" value={primaryColor} onChange={e => setPrimaryColor(e.target.value)} style={S.colorSwatch} />
-                      <input type="text" value={primaryColor} onChange={e => setPrimaryColor(e.target.value)} maxLength={7} style={S.colorInput} placeholder="#971345" />
-                    </div>
+                    <label style={S.label}>Bill Footer Message</label>
+                    <textarea
+                      value={billFooterMessage} onChange={e => setBillFooterMessage(e.target.value)}
+                      style={{ ...S.input, height: '84px', resize: 'vertical' }}
+                      placeholder={"Thank you for visiting!\nVisit us again!\nWe appreciate your business."}
+                    />
+                    <p style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
+                      Printed at the bottom of every customer bill (supports multiple lines). Leave blank for the default message.
+                    </p>
                   </div>
                 </div>
+                )}
 
               </div>
             </CollapsibleCard>
-
-            {/* Kitchen Operations & Workflow Card (Only for POS / Online Ordering) */}
-            {showKitchenAndHardware && (
-            <CollapsibleCard
-              id="kitchen_workflow"
-              title="Kitchen Workflow"
-              icon={<ChefHat size={18} style={{ color: 'var(--primary, #971345)' }} />}
-              badge={
-                <span
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    padding: '2px 8px',
-                    borderRadius: '12px',
-                    backgroundColor: kitchenMode === 'KDS' ? '#EFF6FF' : '#F0FDF4',
-                    color: kitchenMode === 'KDS' ? '#1D4ED8' : '#15803D',
-                    border: kitchenMode === 'KDS' ? '1px solid #BFDBFE' : '1px solid #BBF7D0',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                  }}
-                >
-                  {kitchenMode === 'KDS' ? 'KDS MODE' : 'KOT MODE'}
-                </span>
-              }
-              isCollapsed={!!collapsedSections['kitchen_workflow']}
-              onToggle={() => toggleSection('kitchen_workflow')}
-            >
-              <p style={{ ...S.cardDesc, marginBottom: '14px' }}>
-                Choose the workflow your kitchen uses to process orders.
-              </p>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-                {/* KOT Mode Card */}
-                <button
-                  type="button"
-                  onClick={() => setKitchenMode('KOT')}
-                  style={{
-                    padding: '14px 16px',
-                    borderRadius: '8px',
-                    border: kitchenMode === 'KOT' ? '2px solid #10B981' : '1px solid #CBD5E1',
-                    backgroundColor: kitchenMode === 'KOT' ? '#F0FDF4' : '#FFFFFF',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                    textAlign: 'left',
-                    transition: 'all 0.15s ease',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div
-                      style={{
-                        width: '34px',
-                        height: '34px',
-                        borderRadius: '6px',
-                        backgroundColor: kitchenMode === 'KOT' ? '#DCFCE7' : '#F1F5F9',
-                        color: kitchenMode === 'KOT' ? '#15803D' : '#64748B',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Printer size={18} />
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: '13px', color: kitchenMode === 'KOT' ? '#15803D' : '#0F172A' }}>
-                        KOT Mode
-                      </div>
-                      <div style={{ fontSize: '11px', color: '#64748B', marginTop: '1px' }}>
-                        Printed Kitchen Tickets
-                      </div>
-                    </div>
-                  </div>
-                  {kitchenMode === 'KOT' && <CheckCircle2 size={16} color="#10B981" />}
-                </button>
-
-                {/* KDS Mode Card */}
-                <button
-                  type="button"
-                  onClick={() => setKitchenMode('KDS')}
-                  style={{
-                    padding: '14px 16px',
-                    borderRadius: '8px',
-                    border: kitchenMode === 'KDS' ? '2px solid #3B82F6' : '1px solid #CBD5E1',
-                    backgroundColor: kitchenMode === 'KDS' ? '#EFF6FF' : '#FFFFFF',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '12px',
-                    textAlign: 'left',
-                    transition: 'all 0.15s ease',
-                    boxSizing: 'border-box',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <div
-                      style={{
-                        width: '34px',
-                        height: '34px',
-                        borderRadius: '6px',
-                        backgroundColor: kitchenMode === 'KDS' ? '#DBEAFE' : '#F1F5F9',
-                        color: kitchenMode === 'KDS' ? '#1D4ED8' : '#64748B',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <Monitor size={18} />
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: '13px', color: kitchenMode === 'KDS' ? '#1D4ED8' : '#0F172A' }}>
-                        KDS Mode
-                      </div>
-                      <div style={{ fontSize: '11px', color: '#64748B', marginTop: '1px' }}>
-                        Digital Kitchen Display
-                      </div>
-                    </div>
-                  </div>
-                  {kitchenMode === 'KDS' && <CheckCircle2 size={16} color="#3B82F6" />}
-                </button>
-              </div>
-            </CollapsibleCard>
-            )}
 
             {/* 4. Location & AI Context Card (hidden for now) */}
             {false && (
@@ -1519,7 +1410,137 @@ export default function AdminSettings() {
             </CollapsibleCard>
             )}
 
-            {/* 7. Updates and Patches Card */}
+            {/* Kitchen Operations & Workflow Card (Only for POS / Online Ordering) */}
+            {showKitchenAndHardware && (
+            <CollapsibleCard
+              id="kitchen_workflow"
+              title="Kitchen Workflow"
+              icon={<ChefHat size={18} style={{ color: 'var(--primary, #971345)' }} />}
+              badge={
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: '12px',
+                    backgroundColor: kitchenMode === 'KDS' ? '#EFF6FF' : '#F0FDF4',
+                    color: kitchenMode === 'KDS' ? '#1D4ED8' : '#15803D',
+                    border: kitchenMode === 'KDS' ? '1px solid #BFDBFE' : '1px solid #BBF7D0',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                  }}
+                >
+                  {kitchenMode === 'KDS' ? 'KDS MODE' : 'KOT MODE'}
+                </span>
+              }
+              isCollapsed={!!collapsedSections['kitchen_workflow']}
+              onToggle={() => toggleSection('kitchen_workflow')}
+            >
+              <p style={{ ...S.cardDesc, marginBottom: '14px' }}>
+                Choose the workflow your kitchen uses to process orders.
+              </p>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
+                {/* KOT Mode Card */}
+                <button
+                  type="button"
+                  onClick={() => setKitchenMode('KOT')}
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: '8px',
+                    border: kitchenMode === 'KOT' ? '2px solid #10B981' : '1px solid #CBD5E1',
+                    backgroundColor: kitchenMode === 'KOT' ? '#F0FDF4' : '#FFFFFF',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    textAlign: 'left',
+                    transition: 'all 0.15s ease',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '6px',
+                        backgroundColor: kitchenMode === 'KOT' ? '#DCFCE7' : '#F1F5F9',
+                        color: kitchenMode === 'KOT' ? '#15803D' : '#64748B',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Printer size={18} />
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: '13px', color: kitchenMode === 'KOT' ? '#15803D' : '#0F172A' }}>
+                        KOT Mode
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#64748B', marginTop: '1px' }}>
+                        Printed Kitchen Tickets
+                      </div>
+                    </div>
+                  </div>
+                  {kitchenMode === 'KOT' && <CheckCircle2 size={16} color="#10B981" />}
+                </button>
+
+                {/* KDS Mode Card */}
+                <button
+                  type="button"
+                  onClick={() => setKitchenMode('KDS')}
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: '8px',
+                    border: kitchenMode === 'KDS' ? '2px solid #3B82F6' : '1px solid #CBD5E1',
+                    backgroundColor: kitchenMode === 'KDS' ? '#EFF6FF' : '#FFFFFF',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    textAlign: 'left',
+                    transition: 'all 0.15s ease',
+                    boxSizing: 'border-box',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '6px',
+                        backgroundColor: kitchenMode === 'KDS' ? '#DBEAFE' : '#F1F5F9',
+                        color: kitchenMode === 'KDS' ? '#1D4ED8' : '#64748B',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Monitor size={18} />
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: '13px', color: kitchenMode === 'KDS' ? '#1D4ED8' : '#0F172A' }}>
+                        KDS Mode
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#64748B', marginTop: '1px' }}>
+                        Digital Kitchen Display
+                      </div>
+                    </div>
+                  </div>
+                  {kitchenMode === 'KDS' && <CheckCircle2 size={16} color="#3B82F6" />}
+                </button>
+              </div>
+            </CollapsibleCard>
+            )}
+
+            {/* 7. Updates and Patches Card (Hidden in standalone Digital Menu / Queue modes) */}
+            {!isStandalone && (
             <CollapsibleCard
               id="updates_patches"
               title="Updates and Patches"
@@ -1546,6 +1567,7 @@ export default function AdminSettings() {
             >
               <UpdatesAndPatchesCard primaryColor={primaryColor} onLatestVersion={setLatestVersion} />
             </CollapsibleCard>
+            )}
 
           </div>
         </div>

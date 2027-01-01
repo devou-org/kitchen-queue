@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import {
   X,
   ShoppingBag,
+  ShoppingCart,
   Plus,
   Minus,
   Trash2,
@@ -384,7 +385,7 @@ export function POSCheckoutDrawer({
       customer_name: orderForm.customer_name || (orderForm.order_type === 'TAKEAWAY' ? 'Takeaway Customer' : (orderForm.table_number ? `Table ${orderForm.table_number}` : 'Customer')),
       phone: orderForm.phone || '',
       table_number: orderForm.table_number || '',
-      order_type: orderForm.order_type || 'DINE_IN',
+      order_type: orderForm.order_type || 'TAKEAWAY',
       items,
       subtotal,
       gst_type: restaurant?.gst_type || 'NONE',
@@ -704,24 +705,29 @@ export function POSCheckoutDrawer({
     const cap = Number(targetTable.effective_capacity || targetTable.capacity) || 1;
     const check = checkTableAssignment(targetTable, 1, partyContext);
     const seated = check.occupiedSeats || 0;
-    const free = cap - seated;
-    return free > 0 ? free : cap;
+    return Math.max(0, cap - seated);
   };
 
-  // Dynamic Person Options based on selected table's combined capacity and max free seats
+  // Dynamic Person Options based on selected table's remaining free seats
   const personOptions = useMemo(() => {
     const selectedTable = resolveTable(orderForm.table_number);
-    const totalCapacity = selectedTable ? Number(selectedTable.effective_capacity || selectedTable.capacity) || 1 : 15;
-    const maxFree = selectedTable
-      ? getTableFreeSeats(selectedTable, {
-        phone: orderForm.phone,
-        customerName: orderForm.customer_name,
-      })
-      : 15;
+    if (!selectedTable) {
+      return Array.from({ length: 15 }, (_, i) => ({
+        value: String(i + 1),
+        label: `${i + 1} ${i === 0 ? 'Person' : 'Persons'}`,
+      }));
+    }
 
-    const limit = Math.max(totalCapacity, maxFree, 1);
+    const freeSeats = getTableFreeSeats(selectedTable, {
+      phone: orderForm.phone,
+      customerName: orderForm.customer_name,
+    });
 
-    return Array.from({ length: limit }, (_, i) => ({
+    if (freeSeats <= 0) {
+      return [{ value: '0', label: '0 Persons (Full)' }];
+    }
+
+    return Array.from({ length: freeSeats }, (_, i) => ({
       value: String(i + 1),
       label: `${i + 1} ${i === 0 ? 'Person' : 'Persons'}`,
     }));
@@ -729,22 +735,22 @@ export function POSCheckoutDrawer({
 
   const lastTableRef = useRef<string | null>(null);
 
-  // Ensure party_size is within table's capacity
+  // Ensure party_size matches remaining free seats when table is selected
   useEffect(() => {
     if (orderForm.table_number && tables.length > 0) {
       const selectedTable = resolveTable(orderForm.table_number);
 
       if (selectedTable) {
-        const totalCapacity = Number(selectedTable.effective_capacity || selectedTable.capacity) || 1;
-        const maxFree = getTableFreeSeats(selectedTable, {
+        const freeSeats = getTableFreeSeats(selectedTable, {
           phone: orderForm.phone,
           customerName: orderForm.customer_name,
         });
-        const limit = Math.max(totalCapacity, maxFree, 1);
-        if (!orderForm.party_size) {
-          setOrderForm((prev) => ({ ...prev, party_size: totalCapacity }));
-        } else if (orderForm.party_size > limit) {
-          setOrderForm((prev) => ({ ...prev, party_size: limit }));
+        if (freeSeats <= 0) {
+          if (orderForm.party_size !== 0) {
+            setOrderForm((prev) => ({ ...prev, party_size: 0 }));
+          }
+        } else if (!orderForm.party_size || orderForm.party_size > freeSeats) {
+          setOrderForm((prev) => ({ ...prev, party_size: freeSeats }));
         }
       }
     } else if (!orderForm.table_number) {
@@ -1027,6 +1033,153 @@ export function POSCheckoutDrawer({
               gap: '12px',
             }}
           >
+            {!isTableDirected && (
+              <OrderTypeSelector
+                value={(orderForm.order_type as OrderType) || 'TAKEAWAY'}
+                onChange={(val) => {
+                  const isTakeaway = val === 'TAKEAWAY';
+                  setOrderForm((prev) => ({
+                    ...prev,
+                    order_type: val,
+                    is_paid: isTakeaway ? true : false,
+                    payment_method: isTakeaway ? (prev.payment_method || 'UPI') : prev.payment_method,
+                  }));
+                }}
+              />
+            )}
+
+            {/* Section C: Table and Persons with CustomSelect (CRITICAL) */}
+            {orderForm.order_type !== 'TAKEAWAY' && (
+              <div
+                style={{
+                  background: '#FFFFFF',
+                  border: '1px solid #E2E8F0',
+                  borderRadius: '8px',
+                  padding: '14px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '12px',
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.05em',
+                    color: '#64748B',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <MapPin size={13} />
+                  <span>Dine-In Seating & Table</span>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 130px', gap: '10px', width: '100%', boxSizing: 'border-box' }}>
+                  {/* Table Selection via CustomSelect */}
+                  <div style={{ minWidth: 0 }}>
+                    <label
+                      style={{
+                        display: 'block',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        color: '#334155',
+                        marginBottom: '5px',
+                      }}
+                    >
+                      Table Number *
+                    </label>
+                    {tables.length > 0 ? (
+                      <CustomSelect
+                        value={orderForm.table_number}
+                        onChange={(selectedNum) => {
+                          const matchedTable = resolveTable(selectedNum);
+                          const freeSeats = matchedTable
+                            ? getTableFreeSeats(matchedTable, {
+                                phone: orderForm.phone,
+                                customerName: orderForm.customer_name,
+                              })
+                            : 1;
+                          lastTableRef.current = selectedNum;
+                          setOrderForm((prev) => ({
+                            ...prev,
+                            table_number: selectedNum,
+                            party_size: freeSeats,
+                          }));
+                        }}
+                        options={tableOptions}
+                        placeholder="Select Table..."
+                        direction="auto"
+                        buttonStyle={{
+                          height: '42px',
+                          borderRadius: '8px',
+                          border: '1px solid #CBD5E1',
+                          fontSize: '13px',
+                        }}
+                        dropdownStyle={{
+                          borderRadius: '8px',
+                        }}
+                      />
+                    ) : (
+                      <input
+                        type="text"
+                        placeholder="e.g. 12"
+                        value={orderForm.table_number}
+                        onChange={(e) =>
+                          setOrderForm((prev) => ({ ...prev, table_number: e.target.value }))
+                        }
+                        style={{
+                          width: '100%',
+                          height: '42px',
+                          padding: '0 12px',
+                          borderRadius: '8px',
+                          border: '1px solid #CBD5E1',
+                          background: '#FFFFFF',
+                          fontSize: '13px',
+                          color: '#0F172A',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                    )}
+                  </div>
+
+                  {/* Persons Selection via CustomSelect */}
+                  <div style={{ minWidth: 0, width: '130px' }}>
+                    <label
+                      style={{
+                        display: 'block',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        color: '#334155',
+                        marginBottom: '5px',
+                      }}
+                    >
+                      Persons *
+                    </label>
+                    <CustomSelect
+                      value={String(orderForm.party_size ?? 1)}
+                      onChange={(val) =>
+                        setOrderForm((prev) => ({ ...prev, party_size: parseInt(val, 10) || 0 }))
+                      }
+                      options={personOptions}
+                      direction="auto"
+                      buttonStyle={{
+                        height: '42px',
+                        borderRadius: '8px',
+                        border: '1px solid #CBD5E1',
+                        fontSize: '13px',
+                      }}
+                      dropdownStyle={{
+                        borderRadius: '8px',
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Section A: Selected Cart Items */}
             <div
               style={{
@@ -1059,7 +1212,7 @@ export function POSCheckoutDrawer({
                     gap: '6px',
                   }}
                 >
-                  <UtensilsCrossed size={13} />
+                  <ShoppingCart size={13} />
                   <span>Items in Cart</span>
                 </span>
                 <span style={{ fontSize: '12px', fontWeight: 600, color: '#64748B' }}>
@@ -1448,150 +1601,6 @@ export function POSCheckoutDrawer({
                 </div>
               )}
             </div>
-
-            {!isTableDirected && (
-              <OrderTypeSelector
-                value={(orderForm.order_type as OrderType) || 'DINE_IN'}
-                onChange={(val) => {
-                  const isTakeaway = val === 'TAKEAWAY';
-                  setOrderForm((prev) => ({
-                    ...prev,
-                    order_type: val,
-                    is_paid: isTakeaway ? true : false,
-                    payment_method: isTakeaway ? (prev.payment_method || 'UPI') : prev.payment_method,
-                  }));
-                }}
-              />
-            )}
-
-            {/* Section C: Table and Persons with CustomSelect (CRITICAL) */}
-            {orderForm.order_type !== 'TAKEAWAY' && (
-              <div
-                style={{
-                  background: '#FFFFFF',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: '8px',
-                  padding: '14px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '12px',
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.05em',
-                    color: '#64748B',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                  }}
-                >
-                  <MapPin size={13} />
-                  <span>Dine-In Seating & Table</span>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 130px', gap: '10px', width: '100%', boxSizing: 'border-box' }}>
-                  {/* Table Selection via CustomSelect */}
-                  <div style={{ minWidth: 0 }}>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: '#334155',
-                        marginBottom: '5px',
-                      }}
-                    >
-                      Table Number *
-                    </label>
-                    {tables.length > 0 ? (
-                      <CustomSelect
-                        value={orderForm.table_number}
-                        onChange={(selectedNum) => {
-                          const matchedTable = resolveTable(selectedNum);
-                          const maxCap = matchedTable
-                            ? Number(matchedTable.effective_capacity || matchedTable.capacity) || 1
-                            : 1;
-                          lastTableRef.current = selectedNum;
-                          setOrderForm((prev) => ({
-                            ...prev,
-                            table_number: selectedNum,
-                            party_size: maxCap,
-                          }));
-                        }}
-                        options={tableOptions}
-                        placeholder="Select Table..."
-                        direction="auto"
-                        buttonStyle={{
-                          height: '42px',
-                          borderRadius: '8px',
-                          border: '1px solid #CBD5E1',
-                          fontSize: '13px',
-                        }}
-                        dropdownStyle={{
-                          borderRadius: '8px',
-                        }}
-                      />
-                    ) : (
-                      <input
-                        type="text"
-                        placeholder="e.g. 12"
-                        value={orderForm.table_number}
-                        onChange={(e) =>
-                          setOrderForm((prev) => ({ ...prev, table_number: e.target.value }))
-                        }
-                        style={{
-                          width: '100%',
-                          height: '42px',
-                          padding: '0 12px',
-                          borderRadius: '8px',
-                          border: '1px solid #CBD5E1',
-                          background: '#FFFFFF',
-                          fontSize: '13px',
-                          color: '#0F172A',
-                          boxSizing: 'border-box',
-                        }}
-                      />
-                    )}
-                  </div>
-
-                  {/* Persons Selection via CustomSelect */}
-                  <div style={{ minWidth: 0, width: '130px' }}>
-                    <label
-                      style={{
-                        display: 'block',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        color: '#334155',
-                        marginBottom: '5px',
-                      }}
-                    >
-                      Persons *
-                    </label>
-                    <CustomSelect
-                      value={String(orderForm.party_size || 1)}
-                      onChange={(val) =>
-                        setOrderForm((prev) => ({ ...prev, party_size: parseInt(val, 10) || 1 }))
-                      }
-                      options={personOptions}
-                      direction="auto"
-                      buttonStyle={{
-                        height: '42px',
-                        borderRadius: '8px',
-                        border: '1px solid #CBD5E1',
-                        fontSize: '13px',
-                      }}
-                      dropdownStyle={{
-                        borderRadius: '8px',
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
 
             {/* Section D: Customer Information & Notes */}
             <div

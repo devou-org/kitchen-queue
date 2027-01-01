@@ -3,11 +3,18 @@ import { getRestaurantContext } from './restaurant-context.service';
 
 export function formatSecondsToHHMM(seconds: number | null | undefined): string {
   const num = Number(seconds);
-  if (!Number.isFinite(num) || num <= 0) return '00:00';
-  const totalMinutes = Math.round(num / 60);
-  const hrs = Math.floor(totalMinutes / 60);
-  const mins = totalMinutes % 60;
-  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+  if (!Number.isFinite(num) || num <= 0) return '0m 0s';
+  const totalSec = Math.round(num);
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (hrs > 0) {
+    return `${hrs}h ${String(mins).padStart(2, '0')}m`;
+  }
+  if (mins > 0) {
+    return `${mins}m ${secs}s`;
+  }
+  return `${secs}s`;
 }
 
 function shiftDate(yyyyMmDd: string, deltaDays: number): string {
@@ -103,12 +110,7 @@ export class OperationsAnalyticsService {
           COUNT(oi.id)::int AS item_orders,
           AVG(GREATEST(0, EXTRACT(EPOCH FROM (
             COALESCE(oi.ready_at, oi.served_at, o.served_at, o.closed_at) - COALESCE(oi.prepared_at, o.preparing_at, o.pending_at, o.created_at)
-          )))) AS avg_prep_s,
-          COUNT(*) FILTER (
-            WHERE EXTRACT(EPOCH FROM (
-              COALESCE(oi.ready_at, oi.served_at, o.served_at, o.closed_at) - COALESCE(oi.prepared_at, o.preparing_at, o.pending_at, o.created_at)
-            )) > $4
-          )::int AS delayed_count
+          )))) AS avg_prep_s
         FROM order_items oi
         JOIN orders o ON o.id = oi.order_id
         LEFT JOIN products p ON p.id = oi.product_id
@@ -121,7 +123,7 @@ export class OperationsAnalyticsService {
         HAVING COUNT(oi.id) >= 1
         ORDER BY avg_prep_s DESC NULLS LAST
         LIMIT 10`,
-        [restaurantId, dateFrom, dateTo, expectedPrepSec]
+        [restaurantId, dateFrom, dateTo]
       ),
       pool.query(
         `SELECT
@@ -190,7 +192,7 @@ export class OperationsAnalyticsService {
       date_from: dateFrom,
       date_to: dateTo,
       previous_period: { date_from: prevFrom, date_to: prevTo },
-      time_format: 'HH:MM',
+      time_format: 'Xm Ys',
       expected_prep_threshold: formatSecondsToHHMM(expectedPrepSec),
       sample_size: totalOrders,
       has_sufficient_data: totalOrders >= 3,
@@ -220,7 +222,6 @@ export class OperationsAnalyticsService {
         category: r.category,
         orders: Number(r.item_orders || 0),
         avg_prep_time: formatSecondsToHHMM(r.avg_prep_s),
-        delayed_count: Number(r.delayed_count || 0),
       })),
       kitchen_by_category: categoriesRes.rows.map((r) => ({
         category: r.category,
@@ -356,7 +357,7 @@ export class OperationsAnalyticsService {
     return {
       date_from: dateFrom,
       date_to: dateTo,
-      time_format: 'HH:MM',
+      time_format: 'Xm Ys',
       sample_size: Math.max(totalSessions, totalOrders),
       has_sufficient_data: totalSessions >= 2 || totalOrders >= 3,
       overview: {
