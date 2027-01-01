@@ -799,21 +799,35 @@ export function buildAuthorizedAnalystTools(params: {
 
     // ── Orders & Kitchen Timing ─────────────────────────────────────────────
     listOrders: tool({
-      description: 'Lists recent or active orders filtered by status and date range.',
+      description:
+        'Lists recent or active orders filtered by status, date range, customer_name, and/or phone. Always pass customer_name or phone directly when searching for a customer\'s orders instead of inspecting every order one by one. Defaults to today (or last 30 days when searching by customer_name/phone).',
       inputSchema: z.object({
         status: z.enum(['PENDING', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED']).optional(),
-        date_from: z.string().optional(),
-        date_to: z.string().optional(),
+        date_from: z.string().optional().describe('Start date YYYY-MM-DD'),
+        date_to: z.string().optional().describe('End date YYYY-MM-DD'),
+        customer_name: z.string().optional().describe('Case-insensitive substring match on customer name'),
+        phone: z.string().optional().describe('Customer phone number (digits matched flexibly)'),
         limit: z.number().int().min(1).max(100).optional().default(20),
       }),
       execute: async (args) => {
-        const { currentBusinessDate } = await getRestaurantContext(restaurantId);
-        const date_from = args.date_from || currentBusinessDate;
-        const date_to = args.date_to || currentBusinessDate;
+        const hasCustomerFilter = Boolean(args.customer_name?.trim() || args.phone?.trim());
+        let date_from: string;
+        let date_to: string;
+        if (hasCustomerFilter && (!args.date_from || !args.date_to)) {
+          const range = await resolveDateRange(restaurantId, args);
+          date_from = range.date_from;
+          date_to = range.date_to;
+        } else {
+          const { currentBusinessDate } = await getRestaurantContext(restaurantId);
+          date_from = args.date_from || currentBusinessDate;
+          date_to = args.date_to || currentBusinessDate;
+        }
         const orders = await OrdersService.listOrders(restaurantId, {
           status: args.status,
           date_from,
           date_to,
+          customer_name: args.customer_name,
+          phone: args.phone,
           limit: args.limit,
         });
         return { date_from, date_to, total: orders.length, orders };
