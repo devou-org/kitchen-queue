@@ -486,15 +486,18 @@ export default function AdminOrders() {
 
         // Success feedback handled by Pusher event to avoid duplicates
         // Update local state instantly for UI responsiveness
+        const updatedOrderData = data.data;
         setOrders(prev => {
           const currentFilter = statusFilter && statusFilter !== 'ALL' ? statusFilter : undefined;
           return prev.map(o => o.id === id ? {
             ...o,
-            status: newStatus as Order['status'],
-            table_number: tableNumber ?? o.table_number,
-            payment_method: pMethod ?? o.payment_method,
-            payment_split: pSplit !== undefined ? pSplit : o.payment_split,
-            is_paid: newStatus === 'CLOSED' ? true : newStatus === 'CANCELLED' ? false : o.is_paid,
+            ...(updatedOrderData || {}),
+            status: (updatedOrderData?.status || newStatus) as Order['status'],
+            table_number: updatedOrderData?.table_number ?? tableNumber ?? o.table_number,
+            payment_method: updatedOrderData?.payment_method ?? pMethod ?? o.payment_method,
+            payment_split: updatedOrderData?.payment_split !== undefined ? updatedOrderData.payment_split : (pSplit !== undefined ? pSplit : o.payment_split),
+            is_paid: typeof updatedOrderData?.is_paid === 'boolean' ? updatedOrderData.is_paid : (newStatus === 'CLOSED' ? true : newStatus === 'CANCELLED' ? false : o.is_paid),
+            items: Array.isArray(updatedOrderData?.items) ? updatedOrderData.items : o.items,
             updated_at: new Date().toISOString(),
           } : o)
             .filter(o => {
@@ -504,11 +507,13 @@ export default function AdminOrders() {
         });
         setSelectedOrder((prev): Order | null => prev ? {
           ...prev,
-          status: newStatus as Order['status'],
-          table_number: tableNumber ?? prev.table_number,
-          payment_method: pMethod ?? prev.payment_method,
-          payment_split: pSplit !== undefined ? pSplit : prev.payment_split,
-          is_paid: newStatus === 'CLOSED' ? true : newStatus === 'CANCELLED' ? false : prev.is_paid,
+          ...(updatedOrderData || {}),
+          status: (updatedOrderData?.status || newStatus) as Order['status'],
+          table_number: updatedOrderData?.table_number ?? tableNumber ?? prev.table_number,
+          payment_method: updatedOrderData?.payment_method ?? pMethod ?? prev.payment_method,
+          payment_split: updatedOrderData?.payment_split !== undefined ? updatedOrderData.payment_split : (pSplit !== undefined ? pSplit : prev.payment_split),
+          is_paid: typeof updatedOrderData?.is_paid === 'boolean' ? updatedOrderData.is_paid : (newStatus === 'CLOSED' ? true : newStatus === 'CANCELLED' ? false : prev.is_paid),
+          items: Array.isArray(updatedOrderData?.items) ? updatedOrderData.items : prev.items,
           updated_at: new Date().toISOString(),
         } : null);
         toast.success(newStatus === 'CANCELLED' ? 'Order cancelled' : `Order updated to ${newStatus}`, { id: `order-status-${id}` });
