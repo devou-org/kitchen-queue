@@ -141,7 +141,7 @@ async function handleRBAC(request: NextRequest, slug: string, subPath: string) {
           return response;
         }
 
-        if (payload.isStaff && payload.restaurantSlug && payload.restaurantSlug !== slug) {
+        if (!payload.isSuperAdmin && payload.restaurantSlug && payload.restaurantSlug !== slug) {
           return NextResponse.redirect(new URL(`/${payload.restaurantSlug}/admin/orders`, request.url));
         }
       } else if (rule.role === 'STAFF') {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyPassword, generateAccessToken, generateRefreshToken } from '@/lib/auth';
-import { getAdminByEmail, getStaffByEmail, getRestaurantById } from '@/lib/db';
+import { getAdminByEmail, getStaffByEmail, getRestaurantById, getRestaurantBySlug } from '@/lib/db';
 import { checkRestaurantOperatingHours } from '@/lib/operating-hours';
 import { withObservability } from '@/lib/observability';
 import { setAdminAuthCookies, setStaffAuthCookies } from '@/lib/auth-cookies';
@@ -14,6 +14,19 @@ async function _POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Email and password are required' }, { status: 400 });
     }
 
+    const requestedSlug = (
+      request.headers.get('x-restaurant-slug') ||
+      body.restaurant_slug ||
+      body.slug ||
+      ''
+    )
+      .toString()
+      .trim();
+    const targetRestaurant = requestedSlug ? await getRestaurantBySlug(requestedSlug) : null;
+    if (requestedSlug && !targetRestaurant) {
+      return NextResponse.json({ success: false, error: 'Restaurant not found' }, { status: 404 });
+    }
+
     const userEmail = email.trim();
 
     // 1. First check if user is a System Admin / Owner in admins table
@@ -21,22 +34,33 @@ async function _POST(request: NextRequest) {
     if (admin) {
       const isValid = await verifyPassword(password, admin.password);
       if (isValid) {
+        // Enforce tenant isolation: non-super-admins can only sign in to their own restaurant
+        if (targetRestaurant && !admin.is_super_admin && admin.restaurant_id !== targetRestaurant.id) {
+          return NextResponse.json(
+            { success: false, error: 'Invalid credentials for this restaurant' },
+            { status: 401 }
+          );
+        }
+
+        const restaurant = admin.restaurant_id ? await getRestaurantById(admin.restaurant_id) : null;
+        const slug = restaurant?.slug || targetRestaurant?.slug || 'demo';
+
         const token = await generateAccessToken({
           userId: admin.id || 'admin-system',
           email: userEmail,
-          name: 'System Admin',
+          name: restaurant?.name ? `${restaurant.name} Admin` : 'System Admin',
           isAdmin: true,
+          isSuperAdmin: Boolean(admin.is_super_admin),
           permissions: ['*'],
           restaurantId: admin.restaurant_id,
+          restaurantSlug: slug,
+          restaurantName: restaurant?.name,
         }, '1d');
 
         const refreshToken = await generateRefreshToken({
-          userId: 'admin-system',
+          userId: admin.id || 'admin-system',
           tokenVersion: 1,
         }, '90d');
-
-        const restaurant = admin.restaurant_id ? await getRestaurantById(admin.restaurant_id) : null;
-        const slug = restaurant?.slug || 'demo';
 
         const response = NextResponse.json({
           success: true,
@@ -51,6 +75,7 @@ async function _POST(request: NextRequest) {
             permissions: ['*'],
             default_order_status: 'ALL',
             is_admin: true,
+            is_super_admin: Boolean(admin.is_super_admin),
             restaurant_id: admin.restaurant_id,
             restaurant_slug: slug,
             restaurant_name: restaurant?.name,
@@ -68,6 +93,14 @@ async function _POST(request: NextRequest) {
     if (staff && staff.is_active !== false) {
       const isValid = await verifyPassword(password, staff.password);
       if (isValid) {
+        // Enforce tenant isolation: staff can only sign in to their own restaurant
+        if (targetRestaurant && staff.restaurant_id !== targetRestaurant.id) {
+          return NextResponse.json(
+            { success: false, error: 'Invalid credentials for this restaurant' },
+            { status: 401 }
+          );
+        }
+
         if (staff.restaurant_id) {
           const hoursCheck = await checkRestaurantOperatingHours(staff.restaurant_id);
           if (!hoursCheck.isWithinOperatingHours) {

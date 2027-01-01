@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import toast, { Toaster } from 'react-hot-toast';
-import { ClipboardList, ShoppingCart, Ticket, Hourglass, Store, Phone, MapPin, Palette, X, Check, MessageSquare, Receipt, Boxes, Gift, Landmark, LayoutGrid } from 'lucide-react';
+import { ClipboardList, ShoppingCart, Ticket, Hourglass, Store, Phone, MapPin, Palette, X, Check, MessageSquare, Receipt, Boxes, Gift, Landmark, LayoutGrid, LogOut } from 'lucide-react';
 import 'react-phone-number-input/style.css';
 import PhoneInput from 'react-phone-number-input';
 import { RestaurantLogoUploader } from '@/components/modules/settings/RestaurantLogoUploader';
@@ -148,6 +148,21 @@ export default function SuperAdminDashboard() {
 
   const S = styles;
 
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'super_admin' }),
+      });
+      toast.success('Logged out');
+    } catch {
+      // still redirect to login
+    } finally {
+      window.location.assign('/super-admin/login');
+    }
+  };
+
   return (
     <div style={S.page}>
 
@@ -173,6 +188,27 @@ export default function SuperAdminDashboard() {
             🤖 AI Quotas & Limits
           </button>
           <button onClick={openCreate} style={S.createBtn}>+ New Restaurant</button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '10px 14px',
+              borderRadius: '10px',
+              border: '1px solid #fecaca',
+              background: '#fef2f2',
+              color: '#dc2626',
+              fontSize: '13.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            <LogOut size={15} />
+            <span>Logout</span>
+          </button>
         </div>
       </div>
 

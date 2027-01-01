@@ -800,9 +800,12 @@ export function buildAuthorizedAnalystTools(params: {
     // ── Orders & Kitchen Timing ─────────────────────────────────────────────
     listOrders: tool({
       description:
-        'Lists recent or active orders filtered by status, date range, customer_name, and/or phone. Always pass customer_name or phone directly when searching for a customer\'s orders instead of inspecting every order one by one. Defaults to today (or last 30 days when searching by customer_name/phone).',
+        'Lists recent or active orders filtered by status, order_type (DINE_IN, TAKEAWAY, DELIVERY), order_source (POS, SELF_ORDER), staff_name, date range, customer_name, and/or phone. Always pass customer_name, phone, or staff_name directly instead of inspecting every order one by one. Defaults to today (or last 30 days when searching by customer_name/phone/staff_name). Note: historical orders created before order_source tracking may have order_source = null (staff-created ones still resolve to POS).',
       inputSchema: z.object({
         status: z.enum(['PENDING', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED']).optional(),
+        order_type: z.enum(['DINE_IN', 'TAKEAWAY', 'DELIVERY']).optional().describe('Filter by fulfillment type'),
+        order_source: z.enum(['POS', 'SELF_ORDER']).optional().describe('Filter by ordering channel: POS (staff/admin) or SELF_ORDER (customer QR/online)'),
+        staff_name: z.string().optional().describe('Case-insensitive substring match on the staff member who created the order'),
         date_from: z.string().optional().describe('Start date YYYY-MM-DD'),
         date_to: z.string().optional().describe('End date YYYY-MM-DD'),
         customer_name: z.string().optional().describe('Case-insensitive substring match on customer name'),
@@ -810,10 +813,12 @@ export function buildAuthorizedAnalystTools(params: {
         limit: z.number().int().min(1).max(100).optional().default(20),
       }),
       execute: async (args) => {
-        const hasCustomerFilter = Boolean(args.customer_name?.trim() || args.phone?.trim());
+        const hasSearchFilter = Boolean(
+          args.customer_name?.trim() || args.phone?.trim() || args.staff_name?.trim()
+        );
         let date_from: string;
         let date_to: string;
-        if (hasCustomerFilter && (!args.date_from || !args.date_to)) {
+        if (hasSearchFilter && (!args.date_from || !args.date_to)) {
           const range = await resolveDateRange(restaurantId, args);
           date_from = range.date_from;
           date_to = range.date_to;
@@ -824,6 +829,9 @@ export function buildAuthorizedAnalystTools(params: {
         }
         const orders = await OrdersService.listOrders(restaurantId, {
           status: args.status,
+          order_type: args.order_type,
+          order_source: args.order_source,
+          staff_name: args.staff_name,
           date_from,
           date_to,
           customer_name: args.customer_name,
