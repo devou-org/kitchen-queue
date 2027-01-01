@@ -106,9 +106,16 @@ export class OrdersService {
    */
   static async listOrders(
     restaurantId: string,
-    params: { status?: string; date_from?: string; date_to?: string; limit?: number } = {}
+    params: {
+      status?: string;
+      date_from?: string;
+      date_to?: string;
+      customer_name?: string;
+      phone?: string;
+      limit?: number;
+    } = {}
   ) {
-    const values: any[] = [restaurantId];
+    const values: (string | number)[] = [restaurantId];
     const conditions = ['restaurant_id = $1'];
 
     if (params.status) {
@@ -122,6 +129,20 @@ export class OrdersService {
     if (params.date_to) {
       values.push(params.date_to);
       conditions.push(`business_date <= $${values.length}::date`);
+    }
+    if (params.customer_name?.trim()) {
+      values.push(`%${params.customer_name.trim()}%`);
+      conditions.push(`customer_name ILIKE $${values.length}`);
+    }
+    if (params.phone?.trim()) {
+      const digits = params.phone.replace(/\D/g, '');
+      if (digits) {
+        values.push(`%${digits}%`);
+        conditions.push(`REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g') LIKE $${values.length}`);
+      } else {
+        values.push(`%${params.phone.trim()}%`);
+        conditions.push(`phone ILIKE $${values.length}`);
+      }
     }
 
     const limit = Math.min(Math.max(1, Number(params.limit) || 25), 100);
@@ -141,6 +162,7 @@ export class OrdersService {
       id: r.id,
       ticket_number: Number(r.ticket_number),
       customer_name: r.customer_name,
+      phone: r.phone || null,
       table_number: r.table_number,
       order_type: r.order_type,
       status: r.status,
