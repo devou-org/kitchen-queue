@@ -2512,16 +2512,17 @@ export async function updateOrderStatus(restaurantId: string, id: string, status
   }
 
   // Sync item status if master order status changed
-  if (status === 'CANCELLED') {
+  const normalizedStatus = String(status || '').toUpperCase();
+  if (normalizedStatus === 'CANCELLED') {
     try { await pool.query(`UPDATE order_items SET status = 'CANCELLED' WHERE order_id = $1`, [id]); } catch (_) { }
-  } else if (status === 'PREPARING') {
-    try { await pool.query(`UPDATE order_items SET status = 'PREPARING', prepared_at = COALESCE(prepared_at, NOW()) WHERE order_id = $1 AND status = 'PENDING'`, [id]); } catch (_) { }
-  } else if (status === 'READY') {
-    try { await pool.query(`UPDATE order_items SET status = 'READY', ready_at = COALESCE(ready_at, NOW()) WHERE order_id = $1 AND status IN ('PENDING', 'PREPARING')`, [id]); } catch (_) { }
-  } else if (status === 'SERVED' || status === 'CLOSED' || status === 'COMPLETED') {
-    try { await pool.query(`UPDATE order_items SET status = 'SERVED', served_at = COALESCE(served_at, NOW()), ready_at = COALESCE(ready_at, NOW()) WHERE order_id = $1 AND status IN ('PENDING', 'PREPARING', 'READY')`, [id]); } catch (_) { }
-  } else if (status === 'PENDING') {
-    try { await pool.query(`UPDATE order_items SET status = 'PENDING' WHERE order_id = $1 AND status IN ('PREPARING', 'READY')`, [id]); } catch (_) { }
+  } else if (normalizedStatus === 'PREPARING') {
+    try { await pool.query(`UPDATE order_items SET status = 'PREPARING', prepared_at = COALESCE(prepared_at, NOW()) WHERE order_id = $1 AND UPPER(COALESCE(status, 'PENDING')) = 'PENDING'`, [id]); } catch (_) { }
+  } else if (normalizedStatus === 'READY') {
+    try { await pool.query(`UPDATE order_items SET status = 'READY', ready_at = COALESCE(ready_at, NOW()) WHERE order_id = $1 AND UPPER(COALESCE(status, 'PENDING')) IN ('PENDING', 'PREPARING')`, [id]); } catch (_) { }
+  } else if (normalizedStatus === 'SERVED' || normalizedStatus === 'CLOSED' || normalizedStatus === 'COMPLETED') {
+    try { await pool.query(`UPDATE order_items SET status = 'SERVED', served_at = COALESCE(served_at, NOW()), ready_at = COALESCE(ready_at, NOW()) WHERE order_id = $1 AND UPPER(COALESCE(status, 'PENDING')) IN ('PENDING', 'PREPARING', 'READY')`, [id]); } catch (_) { }
+  } else if (normalizedStatus === 'PENDING') {
+    try { await pool.query(`UPDATE order_items SET status = 'PENDING' WHERE order_id = $1 AND UPPER(COALESCE(status, 'PENDING')) IN ('PREPARING', 'READY')`, [id]); } catch (_) { }
   }
   // Trigger Loyalty Points processing: Cancellations take precedence over is_paid
   if (status === 'CANCELLED' || status === 'REFUNDED') {
@@ -2635,16 +2636,17 @@ export async function completeOrderAndBill(restaurantId: string, id: string, sta
     const updatedOrder = updateRes.rows[0];
 
     // Sync item status if master order status changed
-    if (nextStatus === 'CANCELLED') {
+    const normalizedNextStatus = String(nextStatus || '').toUpperCase();
+    if (normalizedNextStatus === 'CANCELLED') {
       await client.query(`UPDATE order_items SET status = 'CANCELLED' WHERE order_id = $1`, [id]);
-    } else if (nextStatus === 'PREPARING') {
-      await client.query(`UPDATE order_items SET status = 'PREPARING', prepared_at = COALESCE(prepared_at, NOW()) WHERE order_id = $1 AND status = 'PENDING'`, [id]);
-    } else if (nextStatus === 'READY') {
-      await client.query(`UPDATE order_items SET status = 'READY', ready_at = COALESCE(ready_at, NOW()) WHERE order_id = $1 AND status IN ('PENDING', 'PREPARING')`, [id]);
-    } else if (nextStatus === 'SERVED' || nextStatus === 'CLOSED' || nextStatus === 'COMPLETED') {
-      await client.query(`UPDATE order_items SET status = 'SERVED', served_at = COALESCE(served_at, NOW()), ready_at = COALESCE(ready_at, NOW()) WHERE order_id = $1 AND status IN ('PENDING', 'PREPARING', 'READY')`, [id]);
-    } else if (nextStatus === 'PENDING') {
-      await client.query(`UPDATE order_items SET status = 'PENDING' WHERE order_id = $1 AND status IN ('PREPARING', 'READY')`, [id]);
+    } else if (normalizedNextStatus === 'PREPARING') {
+      await client.query(`UPDATE order_items SET status = 'PREPARING', prepared_at = COALESCE(prepared_at, NOW()) WHERE order_id = $1 AND UPPER(COALESCE(status, 'PENDING')) = 'PENDING'`, [id]);
+    } else if (normalizedNextStatus === 'READY') {
+      await client.query(`UPDATE order_items SET status = 'READY', ready_at = COALESCE(ready_at, NOW()) WHERE order_id = $1 AND UPPER(COALESCE(status, 'PENDING')) IN ('PENDING', 'PREPARING')`, [id]);
+    } else if (normalizedNextStatus === 'SERVED' || normalizedNextStatus === 'CLOSED' || normalizedNextStatus === 'COMPLETED') {
+      await client.query(`UPDATE order_items SET status = 'SERVED', served_at = COALESCE(served_at, NOW()), ready_at = COALESCE(ready_at, NOW()) WHERE order_id = $1 AND UPPER(COALESCE(status, 'PENDING')) IN ('PENDING', 'PREPARING', 'READY')`, [id]);
+    } else if (normalizedNextStatus === 'PENDING') {
+      await client.query(`UPDATE order_items SET status = 'PENDING' WHERE order_id = $1 AND UPPER(COALESCE(status, 'PENDING')) IN ('PREPARING', 'READY')`, [id]);
     }
 
     const effectiveTotal = (nextIsPaid && splitTotal && splitTotal > 0) ? splitTotal : Number(existing.total_price);
