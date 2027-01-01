@@ -1206,7 +1206,7 @@ export default function StaffAdminPage() {
          ADD / EDIT STAFF MODAL (COMPACT)
          ============================================ */}
       {isStaffModalOpen && (
-        <div style={{
+        <div role="dialog" aria-modal="true" style={{
           position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
           zIndex: 100,
           backdropFilter: 'blur(4px)',
@@ -1379,7 +1379,7 @@ export default function StaffAdminPage() {
          ADD / EDIT ROLE MODAL (COMPACT)
          ============================================ */}
       {isRoleModalOpen && (
-        <div style={{
+        <div role="dialog" aria-modal="true" style={{
           position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)',
           zIndex: 100,
           backdropFilter: 'blur(4px)',

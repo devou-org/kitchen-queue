@@ -519,6 +519,8 @@ export function AIAnalystWidget({
       {/* Chat Panel */}
       {isOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
           className={`ai-panel-wrap ${isExpanded ? 'expanded' : ''}`}
           style={{
             display: 'flex',
@@ -960,6 +962,11 @@ export function AIAnalystWidget({
                       </div>
                     </div>
                   );
+                }
+
+                // Hide superseded intermediate assistant messages (e.g., pre-approval bubble once post-approval response arrives)
+                if (mIdx + 1 < messages.length && messages[mIdx + 1]?.role === 'assistant') {
+                  return null;
                 }
 
                 const prevMsg = mIdx > 0 ? messages[mIdx - 1] : null;

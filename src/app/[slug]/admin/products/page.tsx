@@ -1204,7 +1204,7 @@ export default function AdminProducts() {
 
       {/* Upload Menu Modal */}
       {aiModalOpen && mounted && createPortal(
-        <div style={{
+        <div role="dialog" aria-modal="true" style={{
           position: 'fixed',
           top: 0,
           left: 0,
@@ -1540,7 +1540,7 @@ export default function AdminProducts() {
 
       {/* Product Add / Edit Modal Popup */}
       {formModalOpen && mounted && createPortal(
-        <div style={{
+        <div role="dialog" aria-modal="true" style={{
           position: 'fixed',
           top: 0,
           left: 0,
@@ -1588,6 +1588,8 @@ export default function AdminProducts() {
       {/* Delete Confirmation Modal */}
       {deleteModalOpen && deletingProduct && mounted && createPortal(
         <div
+          role="dialog"
+          aria-modal="true"
           style={{
             position: 'fixed',
             top: 0,

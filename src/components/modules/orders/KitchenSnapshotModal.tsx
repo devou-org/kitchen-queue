@@ -151,6 +151,8 @@ export function KitchenSnapshotModal({ isOpen, onClose, businessDate }: KitchenS
 
   return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
       className="kitchen-snapshot-backdrop"
       style={{
         position: 'fixed',

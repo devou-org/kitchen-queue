@@ -194,7 +194,7 @@ export function CounterDrawer({ isOpen, onClose, slug, onCountersChange }: Count
   if (!mounted || !isOpen) return null;
 
   return createPortal(
-    <div style={{ position: 'fixed', inset: 0, zIndex: 99999 }}>
+    <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, zIndex: 99999 }}>
       {/* Backdrop */}
       <div
         onClick={onClose}

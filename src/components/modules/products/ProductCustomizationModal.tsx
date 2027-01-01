@@ -249,6 +249,8 @@ export function ProductCustomizationModal({
 
   return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
       onClick={onClose}
       style={{
         position: 'fixed',
