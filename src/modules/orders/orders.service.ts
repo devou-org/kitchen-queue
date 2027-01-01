@@ -108,6 +108,9 @@ export class OrdersService {
     restaurantId: string,
     params: {
       status?: string;
+      order_type?: string;
+      order_source?: string;
+      staff_name?: string;
       date_from?: string;
       date_to?: string;
       customer_name?: string;
@@ -116,32 +119,44 @@ export class OrdersService {
     } = {}
   ) {
     const values: (string | number)[] = [restaurantId];
-    const conditions = ['restaurant_id = $1'];
+    const conditions = ['o.restaurant_id = $1'];
 
     if (params.status) {
       values.push(params.status.trim().toUpperCase());
-      conditions.push(`status = $${values.length}`);
+      conditions.push(`o.status = $${values.length}`);
+    }
+    if (params.order_type?.trim()) {
+      values.push(params.order_type.trim().toUpperCase());
+      conditions.push(`UPPER(COALESCE(o.order_type, 'DINE_IN')) = $${values.length}`);
+    }
+    if (params.order_source?.trim()) {
+      values.push(params.order_source.trim().toUpperCase());
+      conditions.push(`COALESCE(o.order_source, CASE WHEN o.staff_id IS NOT NULL THEN 'POS' ELSE NULL END) = $${values.length}`);
+    }
+    if (params.staff_name?.trim()) {
+      values.push(`%${params.staff_name.trim()}%`);
+      conditions.push(`s.name ILIKE $${values.length}`);
     }
     if (params.date_from) {
       values.push(params.date_from);
-      conditions.push(`business_date >= $${values.length}::date`);
+      conditions.push(`o.business_date >= $${values.length}::date`);
     }
     if (params.date_to) {
       values.push(params.date_to);
-      conditions.push(`business_date <= $${values.length}::date`);
+      conditions.push(`o.business_date <= $${values.length}::date`);
     }
     if (params.customer_name?.trim()) {
       values.push(`%${params.customer_name.trim()}%`);
-      conditions.push(`customer_name ILIKE $${values.length}`);
+      conditions.push(`o.customer_name ILIKE $${values.length}`);
     }
     if (params.phone?.trim()) {
       const digits = params.phone.replace(/\D/g, '');
       if (digits) {
         values.push(`%${digits}%`);
-        conditions.push(`REGEXP_REPLACE(COALESCE(phone, ''), '\\D', '', 'g') LIKE $${values.length}`);
+        conditions.push(`REGEXP_REPLACE(COALESCE(o.phone, ''), '\\D', '', 'g') LIKE $${values.length}`);
       } else {
         values.push(`%${params.phone.trim()}%`);
-        conditions.push(`phone ILIKE $${values.length}`);
+        conditions.push(`o.phone ILIKE $${values.length}`);
       }
     }
 
@@ -149,11 +164,14 @@ export class OrdersService {
     values.push(limit);
 
     const res = await pool.query(
-      `SELECT id, ticket_number, customer_name, phone, table_number, order_type, status,
-              total_price::numeric, is_paid, payment_method, business_date::text, created_at
-       FROM orders
+      `SELECT o.id, o.ticket_number, o.customer_name, o.phone, o.table_number, o.order_type,
+              COALESCE(o.order_source, CASE WHEN o.staff_id IS NOT NULL THEN 'POS' ELSE NULL END) AS order_source,
+              o.staff_id, s.name AS staff_name,
+              o.status, o.total_price::numeric, o.is_paid, o.payment_method, o.business_date::text, o.created_at
+       FROM orders o
+       LEFT JOIN staffs s ON s.id = o.staff_id
        WHERE ${conditions.join(' AND ')}
-       ORDER BY created_at DESC
+       ORDER BY o.created_at DESC
        LIMIT $${values.length}`,
       values
     );
@@ -165,6 +183,9 @@ export class OrdersService {
       phone: r.phone || null,
       table_number: r.table_number,
       order_type: r.order_type,
+      order_source: r.order_source || null,
+      staff_id: r.staff_id || null,
+      staff_name: r.staff_name || null,
       status: r.status,
       total_price: Number(r.total_price || 0),
       is_paid: Boolean(r.is_paid),
@@ -225,23 +246,29 @@ export class OrdersService {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed);
     const res = isUuid
       ? await pool.query(
-          `SELECT id, ticket_number, customer_name, phone, table_number, order_type, status,
-                  subtotal::numeric, discount_amount::numeric, total_price::numeric,
-                  is_paid, payment_method, business_date::text,
-                  created_at, pending_at, preparing_at, ready_at, served_at, closed_at
-           FROM orders
-           WHERE id = $1 AND restaurant_id = $2
+          `SELECT o.id, o.ticket_number, o.customer_name, o.phone, o.table_number, o.order_type,
+                  COALESCE(o.order_source, CASE WHEN o.staff_id IS NOT NULL THEN 'POS' ELSE NULL END) AS order_source,
+                  o.staff_id, s.name AS staff_name,
+                  o.status, o.subtotal::numeric, o.discount_amount::numeric, o.total_price::numeric,
+                  o.is_paid, o.payment_method, o.business_date::text,
+                  o.created_at, o.pending_at, o.preparing_at, o.ready_at, o.served_at, o.closed_at
+           FROM orders o
+           LEFT JOIN staffs s ON s.id = o.staff_id
+           WHERE o.id = $1 AND o.restaurant_id = $2
            LIMIT 1`,
           [trimmed, restaurantId]
         )
       : await pool.query(
-          `SELECT id, ticket_number, customer_name, phone, table_number, order_type, status,
-                  subtotal::numeric, discount_amount::numeric, total_price::numeric,
-                  is_paid, payment_method, business_date::text,
-                  created_at, pending_at, preparing_at, ready_at, served_at, closed_at
-           FROM orders
-           WHERE restaurant_id = $1 AND ticket_number = $2
-           ORDER BY created_at DESC
+          `SELECT o.id, o.ticket_number, o.customer_name, o.phone, o.table_number, o.order_type,
+                  COALESCE(o.order_source, CASE WHEN o.staff_id IS NOT NULL THEN 'POS' ELSE NULL END) AS order_source,
+                  o.staff_id, s.name AS staff_name,
+                  o.status, o.subtotal::numeric, o.discount_amount::numeric, o.total_price::numeric,
+                  o.is_paid, o.payment_method, o.business_date::text,
+                  o.created_at, o.pending_at, o.preparing_at, o.ready_at, o.served_at, o.closed_at
+           FROM orders o
+           LEFT JOIN staffs s ON s.id = o.staff_id
+           WHERE o.restaurant_id = $1 AND o.ticket_number = $2
+           ORDER BY o.created_at DESC
            LIMIT 1`,
           [restaurantId, Number(trimmed) || 0]
         );
@@ -303,6 +330,9 @@ export class OrdersService {
       phone: o.phone || null,
       table_number: o.table_number,
       order_type: o.order_type,
+      order_source: o.order_source || null,
+      staff_id: o.staff_id || null,
+      staff_name: o.staff_name || null,
       status: o.status,
       subtotal: o.subtotal !== null && o.subtotal !== undefined ? Number(o.subtotal) : null,
       discount_amount: Number(o.discount_amount || 0),

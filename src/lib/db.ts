@@ -50,6 +50,7 @@ async function runAutoMigration(sqlConnection: any) {
       ADD COLUMN IF NOT EXISTS payment_method VARCHAR(255),
       ADD COLUMN IF NOT EXISTS payment_split JSONB,
       ADD COLUMN IF NOT EXISTS order_type VARCHAR(50) DEFAULT 'DINE_IN',
+      ADD COLUMN IF NOT EXISTS order_source VARCHAR(20),
       ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(12,2) DEFAULT 0,
       ADD COLUMN IF NOT EXISTS loyalty_reward_id VARCHAR(100),
       ADD COLUMN IF NOT EXISTS served_at TIMESTAMPTZ,
@@ -1835,6 +1836,7 @@ export async function createOrder(data: {
   party_size?: number;
   table_number?: string;
   order_type?: string;
+  order_source?: 'POS' | 'SELF_ORDER';
   status?: string;
   is_pos?: boolean;
   is_paid?: boolean;
@@ -2168,9 +2170,9 @@ export async function createOrder(data: {
         INSERT INTO orders (
           restaurant_id, queue_id, user_id, customer_name, phone, total_price, status, is_paid, 
           notes, party_size, ticket_number, table_number, table_id, table_session_id, staff_id, business_date, subtotal, 
-          gst_amount, gst_rate, gst_type, pending_at, preparing_at, order_type, paid_at, payment_method, payment_split, discount_amount, loyalty_reward_id
+          gst_amount, gst_rate, gst_type, pending_at, preparing_at, order_type, order_source, paid_at, payment_method, payment_split, discount_amount, loyalty_reward_id
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, COALESCE($16, CURRENT_DATE), $17, $18, $19, $20, $21, $22, $23, $24, $25, $26::jsonb, $27, $28)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, COALESCE($16, CURRENT_DATE), $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27::jsonb, $28, $29)
         RETURNING id
       `,
       [
@@ -2197,6 +2199,7 @@ export async function createOrder(data: {
         pendingAt,
         preparingAt,
         data.order_type || 'DINE_IN',
+        data.order_source || (isPosOrder ? 'POS' : 'SELF_ORDER'),
         paidAt,
         paymentMethod,
         paymentSplit,

@@ -966,6 +966,7 @@ export function GenerativeToolRenderer({
           { key: 'status', label: 'Status' },
           { key: 'total_price', label: 'Total', format: 'currency' },
           { key: 'order_type', label: 'Type' },
+          { key: 'order_source', label: 'Source' },
         ]}
         rows={out.orders}
       />

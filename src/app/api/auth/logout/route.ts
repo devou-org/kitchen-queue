@@ -37,6 +37,10 @@ async function _POST(request: NextRequest) {
     clearAuthCookie(response, 'auth_token');
     clearAuthCookie(response, 'refresh_token');
   }
+
+  if (type === 'super_admin' || type === 'all') {
+    clearAuthCookie(response, 'super_admin_token', { hostOnly: true });
+  }
   
   return response;
 }

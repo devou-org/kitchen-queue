@@ -92,6 +92,11 @@ export default function AdminLogin() {
       if (hasCookie) {
         const res = await authService.refresh();
         if (res.success && (res.user?.is_admin || res.user?.is_staff)) {
+          const userSlug = res.user?.restaurant_slug;
+          const isSuperAdmin = Boolean((res.user as { is_super_admin?: boolean } | undefined)?.is_super_admin);
+          if (!isSuperAdmin && userSlug && userSlug !== slugStr) {
+            return;
+          }
           const target = getTargetRoute(res.user);
           window.location.assign(`/${slugStr}/admin/${target}`);
         }
@@ -108,6 +113,12 @@ export default function AdminLogin() {
     try {
       const data = await authService.adminLogin(email.trim().toLowerCase(), password);
       if (data.success) {
+        const userSlug = data.user?.restaurant_slug;
+        const isSuperAdmin = Boolean((data.user as { is_super_admin?: boolean } | undefined)?.is_super_admin);
+        if (!isSuperAdmin && userSlug && userSlug !== slugStr) {
+          toast.error('This account does not belong to this restaurant');
+          return;
+        }
         const target = getTargetRoute(data.user);
         toast.success(`Welcome back, ${data.user?.name || 'Admin'}!`);
         window.location.assign(`/${slugStr}/admin/${target}`);
