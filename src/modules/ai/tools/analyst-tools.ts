@@ -5,6 +5,7 @@ import {
   getSalesTrend,
   getHourlySales,
   getTopProducts,
+  getProductSales,
   getBottomProducts,
   getCategoryPerformance,
   getAverageOrderValue,
@@ -342,7 +343,7 @@ export function buildAuthorizedAnalystTools(params: {
 
     getTopProducts: tool({
       description:
-        'Returns highest performing products by quantity sold and revenue. Defaults to the last 30 days if date_from/date_to are omitted.',
+        'Returns top-N highest performing products by quantity sold and revenue (for leaderboards/charts). Defaults to the last 30 days if date_from/date_to are omitted. Never claim an item had 0 sales just because it is missing from this limited list — use getProductSales instead.',
       inputSchema: z.object({
         date_from: z.string().optional().describe('Start date YYYY-MM-DD (defaults to 30 days ago)'),
         date_to: z.string().optional().describe('End date YYYY-MM-DD (defaults to today)'),
@@ -351,9 +352,40 @@ export function buildAuthorizedAnalystTools(params: {
       execute: async (args) => {
         const range = await resolveDateRange(restaurantId, args);
         const res = await getTopProducts(restaurantId, { ...args, ...range });
-        const items = (res as { items?: unknown[]; products?: unknown[] })?.items ?? (res as { products?: unknown[] })?.products;
+        const items = (res as { top_products?: unknown[] })?.top_products;
         const isEmpty = Array.isArray(items) && items.length === 0;
         return withEmptyPeriodMessage(res as Record<string, unknown>, range.date_from, range.date_to, isEmpty);
+      },
+    }),
+
+    getProductSales: tool({
+      description:
+        'Returns sales quantities and revenue for ALL matching sold products with NO row limit. Use this whenever asked how many of a specific item or category sold (e.g., "how many burgers sold today?" or "did Zinger Burger sell?"). Defaults to paid non-cancelled orders; set include_unpaid: true to also count unpaid orders with a paid/unpaid breakdown.',
+      inputSchema: z.object({
+        date_from: z.string().optional().describe('Start date YYYY-MM-DD (defaults to today)'),
+        date_to: z.string().optional().describe('End date YYYY-MM-DD (defaults to today)'),
+        search: z.string().optional().describe('Case-insensitive substring match on product name (e.g. "burger", "zinger")'),
+        category: z.string().optional().describe('Exact category name filter (case-insensitive)'),
+        include_unpaid: z.boolean().optional().default(false).describe('Include unpaid non-cancelled orders with paid/unpaid breakdown'),
+      }),
+      execute: async (args) => {
+        const { currentBusinessDate } = await getRestaurantContext(restaurantId);
+        const date_from = args.date_from || currentBusinessDate;
+        const date_to = args.date_to || currentBusinessDate;
+        const res = await getProductSales(restaurantId, {
+          date_from,
+          date_to,
+          search: args.search,
+          category: args.category,
+          include_unpaid: args.include_unpaid,
+        });
+        return withEmptyPeriodMessage(
+          res as unknown as Record<string, unknown>,
+          date_from,
+          date_to,
+          res.products.length === 0,
+          'product sales'
+        );
       },
     }),
 
@@ -789,12 +821,24 @@ export function buildAuthorizedAnalystTools(params: {
     }),
 
     getOrderStatus: tool({
-      description: 'Fetches live status and item breakdown for a specific order ID or ticket number.',
+      description: 'Fetches live status for a specific order ID or ticket number. Use getOrderDetails when line items, variants, customizations, or notes are needed.',
       inputSchema: z.object({
         order_id_or_ticket: z.string().min(1),
       }),
       execute: async ({ order_id_or_ticket }) => {
         const order = await OrdersService.getOrderStatus(restaurantId, order_id_or_ticket.trim());
+        return order || { error: `Order "${order_id_or_ticket}" was not found.` };
+      },
+    }),
+
+    getOrderDetails: tool({
+      description:
+        'Fetches full order details including all line items, variants, customizations, notes, subtotal/discount/total, payment status, and lifecycle timestamps for a specific order ID or ticket number.',
+      inputSchema: z.object({
+        order_id_or_ticket: z.string().min(1).describe('Order UUID or ticket number (e.g. "42" or "#42")'),
+      }),
+      execute: async ({ order_id_or_ticket }) => {
+        const order = await OrdersService.getOrderDetails(restaurantId, order_id_or_ticket.trim());
         return order || { error: `Order "${order_id_or_ticket}" was not found.` };
       },
     }),
