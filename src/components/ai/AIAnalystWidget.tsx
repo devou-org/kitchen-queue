@@ -519,6 +519,8 @@ export function AIAnalystWidget({
       {/* Chat Panel */}
       {isOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
           className={`ai-panel-wrap ${isExpanded ? 'expanded' : ''}`}
           style={{
             display: 'flex',
@@ -960,6 +962,29 @@ export function AIAnalystWidget({
                       </div>
                     </div>
                   );
+                }
+
+                // Hide earlier assistant message only when it is a superseded approval bubble
+                // (no text of its own, contains an approval tool call re-emitted in the next assistant message)
+                const nextMsg = mIdx + 1 < messages.length ? messages[mIdx + 1] : null;
+                if (nextMsg?.role === 'assistant' && !hasText) {
+                  const nextToolIds = new Set(
+                    nextMsg.parts
+                      .filter((p) => isToolUIPart(p) && Boolean((p as { toolCallId?: string }).toolCallId))
+                      .map((p) => (p as { toolCallId: string }).toolCallId)
+                  );
+                  const isSupersededApproval = msg.parts.some((p) => {
+                    if (!isToolUIPart(p)) return false;
+                    const toolPart = p as { toolCallId?: string; state?: string; approval?: unknown };
+                    const isApprovalPart =
+                      toolPart.state === 'approval-requested' ||
+                      toolPart.state === 'approval-responded' ||
+                      Boolean(toolPart.approval);
+                    return isApprovalPart && Boolean(toolPart.toolCallId && nextToolIds.has(toolPart.toolCallId));
+                  });
+                  if (isSupersededApproval) {
+                    return null;
+                  }
                 }
 
                 const prevMsg = mIdx > 0 ? messages[mIdx - 1] : null;

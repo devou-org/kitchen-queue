@@ -23,6 +23,7 @@ const TOOL_LABELS: Record<string, string> = {
   getSalesTrend: 'Analyzing sales trends',
   getHourlySales: 'Checking peak rush hours',
   getTopProducts: 'Finding top-selling items',
+  getProductSales: 'Checking product sales',
   getBottomProducts: 'Finding slowest-moving items',
   getCategoryPerformance: 'Reviewing category performance',
   getAverageOrderValue: 'Calculating average order value',
@@ -39,6 +40,7 @@ const TOOL_LABELS: Record<string, string> = {
   reorderMenuItems: 'Reorder menu items',
   listOrders: 'Checking orders',
   getOrderStatus: 'Checking order status',
+  getOrderDetails: 'Fetching order details',
   getOrderAndKitchenTimingAnalytics: 'Analyzing kitchen timing',
   getFinanceSummary: 'Calculating P&L summary',
   listFinanceTransactions: 'Fetching ledger transactions',
@@ -962,10 +964,49 @@ export function GenerativeToolRenderer({
         columns={[
           { key: 'ticket_number', label: 'Ticket' },
           { key: 'status', label: 'Status' },
-          { key: 'total_amount', label: 'Total', format: 'currency' },
+          { key: 'total_price', label: 'Total', format: 'currency' },
           { key: 'order_type', label: 'Type' },
+          { key: 'order_source', label: 'Source' },
         ]}
         rows={out.orders}
+      />
+    );
+  }
+
+  if (toolName === 'getProductSales' && Array.isArray(out.products) && out.products.length > 0) {
+    const showPaidSplit = Boolean(out.include_unpaid);
+    return (
+      <DynamicDataTable
+        title={`Product Sales (${out.product_count ?? out.products.length})`}
+        columns={[
+          { key: 'product_name', label: 'Item' },
+          { key: 'category', label: 'Category' },
+          { key: 'total_quantity_sold', label: 'Qty', format: 'number' },
+          ...(showPaidSplit
+            ? [
+                { key: 'paid_quantity', label: 'Paid', format: 'number' as const },
+                { key: 'unpaid_quantity', label: 'Unpaid', format: 'number' as const },
+              ]
+            : []),
+          { key: 'total_revenue', label: 'Revenue', format: 'currency' },
+        ]}
+        rows={out.products}
+      />
+    );
+  }
+
+  if (toolName === 'getOrderDetails' && Array.isArray(out.items) && out.items.length > 0) {
+    return (
+      <DynamicDataTable
+        title={`Order #${out.ticket_number} · ${out.status} · ${fmtCurrency(out.total_price)}`}
+        columns={[
+          { key: 'product_name', label: 'Item' },
+          { key: 'quantity', label: 'Qty', format: 'number' },
+          { key: 'price_at_purchase', label: 'Price', format: 'currency' },
+          { key: 'line_total', label: 'Total', format: 'currency' },
+          { key: 'status', label: 'Status' },
+        ]}
+        rows={out.items}
       />
     );
   }

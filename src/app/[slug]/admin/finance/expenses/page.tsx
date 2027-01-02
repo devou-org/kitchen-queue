@@ -565,6 +565,8 @@ export default function PettyCashExpensesPage() {
       {/* Record Expense Modal */}
       {isModalOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
           style={{
             position: 'fixed',
             inset: 0,

@@ -349,6 +349,12 @@ async function _PUT(request: NextRequest, { params }: { params: Promise<{ id: st
         }
       }
 
+      // Refetch full order (including synced order_items statuses) before broadcasting
+      const refreshedOrder = await getOrderById(restaurant.id, id);
+      if (refreshedOrder) {
+        order = refreshedOrder;
+      }
+
       // 🔔 BROADCAST UPDATE
       try {
         await pusherServer.trigger(`queue-channel-${restaurant.id}`, 'order_update', {
@@ -369,6 +375,7 @@ async function _PUT(request: NextRequest, { params }: { params: Promise<{ id: st
       } catch (pushErr) {
         console.error('❌ Pusher trigger failed (order update):', pushErr);
       }
+      return NextResponse.json({ success: true, data: order, message: 'Order updated' });
     }
 
     const finalOrder = await getOrderById(restaurant.id, id);

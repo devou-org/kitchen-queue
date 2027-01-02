@@ -299,6 +299,7 @@ async function _POST(request: NextRequest) {
       party_size: order_type === 'TAKEAWAY' ? 0 : (party_size || 1),
       table_number: order_type === 'TAKEAWAY' ? null : effectiveTableNumber,
       order_type: order_type || 'DINE_IN',
+      order_source: isPos ? 'POS' : 'SELF_ORDER',
       is_pos: isPos,
       is_paid: isPaid,
       status: determinedStatus,

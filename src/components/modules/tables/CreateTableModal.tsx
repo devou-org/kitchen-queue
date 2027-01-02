@@ -37,6 +37,8 @@ export function CreateTableModal({ isOpen, onClose, onSubmit, loading, primaryCo
 
   return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
       style={{
         position: 'fixed',
         top: 0,

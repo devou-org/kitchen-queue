@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyPassword, generateAccessToken } from '@/lib/auth';
-import { getStaffByEmail, getRestaurantById } from '@/lib/db';
+import { getStaffByEmail, getRestaurantById, getRestaurantBySlug } from '@/lib/db';
 import { checkRestaurantOperatingHours } from '@/lib/operating-hours';
 import { withObservability } from '@/lib/observability';
+import { setStaffAuthCookies } from '@/lib/auth-cookies';
 
 async function _POST(request: NextRequest) {
   try {
@@ -11,6 +12,19 @@ async function _POST(request: NextRequest) {
 
     if (!email || !password) {
       return NextResponse.json({ success: false, error: 'Email and password are required' }, { status: 400 });
+    }
+
+    const requestedSlug = (
+      request.headers.get('x-restaurant-slug') ||
+      body.restaurant_slug ||
+      body.slug ||
+      ''
+    )
+      .toString()
+      .trim();
+    const targetRestaurant = requestedSlug ? await getRestaurantBySlug(requestedSlug) : null;
+    if (requestedSlug && !targetRestaurant) {
+      return NextResponse.json({ success: false, error: 'Restaurant not found' }, { status: 404 });
     }
 
     const userEmail = email.trim();
@@ -23,6 +37,10 @@ async function _POST(request: NextRequest) {
     const isValid = await verifyPassword(password, staff.password);
     if (!isValid) {
       return NextResponse.json({ success: false, error: 'Invalid credentials' }, { status: 401 });
+    }
+
+    if (targetRestaurant && staff.restaurant_id !== targetRestaurant.id) {
+      return NextResponse.json({ success: false, error: 'Invalid credentials for this restaurant' }, { status: 401 });
     }
 
     const restaurant = await getRestaurantById(staff.restaurant_id);
@@ -69,13 +87,7 @@ async function _POST(request: NextRequest) {
       },
     });
 
-    response.cookies.set('staff_token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 8 * 60 * 60, // 8 hours
-      path: '/',
-    });
+    setStaffAuthCookies(response, token);
 
     return response;
   } catch (error) {

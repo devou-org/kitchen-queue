@@ -152,7 +152,7 @@ export function OrderDetailsView({
     setPaymentMethod(initialOrder.payment_method || 'UPI');
     setSplitAmounts(normalizeSplitAmounts(initialOrder.payment_split, initialOrder.payment_method));
     setIsClosing(false);
-  }, [initialOrder.id, initialOrder.status, initialOrder.table_number, initialOrder.payment_method, initialOrder.payment_split]);
+  }, [initialOrder.id, initialOrder.status, initialOrder.table_number, initialOrder.payment_method, initialOrder.payment_split, initialOrder.items]);
 
   const handleUpdateStatus = async (statusToApply: string) => {
     setIsStatusUpdating(true);
@@ -209,6 +209,20 @@ export function OrderDetailsView({
         is_paid: statusToApply === 'CLOSED' ? true : prev.is_paid,
         payment_method: statusToApply === 'CLOSED' ? (pMethod || prev.payment_method) : prev.payment_method,
         payment_split: statusToApply === 'CLOSED' ? (pSplit || prev.payment_split) : prev.payment_split,
+        items: Array.isArray(prev.items)
+          ? prev.items.map((item: any) => {
+              const st = String(item.status || 'PENDING').toUpperCase();
+              const target = statusToApply.toUpperCase();
+              if (target === 'CANCELLED') return { ...item, status: 'CANCELLED' };
+              if (target === 'PREPARING' && st === 'PENDING') return { ...item, status: 'PREPARING' };
+              if (target === 'READY' && (st === 'PENDING' || st === 'PREPARING')) return { ...item, status: 'READY' };
+              if ((target === 'SERVED' || target === 'CLOSED' || target === 'COMPLETED') && ['PENDING', 'PREPARING', 'READY'].includes(st)) {
+                return { ...item, status: 'SERVED' };
+              }
+              if (target === 'PENDING' && ['PREPARING', 'READY'].includes(st)) return { ...item, status: 'PENDING' };
+              return item;
+            })
+          : prev.items,
       }));
     } finally {
       setIsStatusUpdating(false);
@@ -219,7 +233,14 @@ export function OrderDetailsView({
     setIsCancelUpdating(true);
     try {
       await onStatusChange(order.id, 'CANCELLED', tempTableNumber || order.table_number, paymentMethod);
-      setOrder((prev) => ({ ...prev, status: 'CANCELLED', is_paid: false }));
+      setOrder((prev) => ({
+        ...prev,
+        status: 'CANCELLED',
+        is_paid: false,
+        items: Array.isArray(prev.items)
+          ? prev.items.map((item: any) => ({ ...item, status: 'CANCELLED' }))
+          : prev.items,
+      }));
       setShowCancelModal(false);
       return true;
     } catch {

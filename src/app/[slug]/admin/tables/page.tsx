@@ -167,13 +167,16 @@ export default function AdminTablesPage() {
         }
 
         await fetchTables(false);
+        const updatedOrderData = res.data;
         setSelectedOrder((prev: any) => prev ? {
           ...prev,
-          status: newStatus,
-          table_number: tableNumber ?? prev.table_number,
-          payment_method: pMethod ?? prev.payment_method,
-          payment_split: pSplit !== undefined ? pSplit : prev.payment_split,
-          is_paid: newStatus === 'CLOSED' ? true : newStatus === 'CANCELLED' ? false : prev.is_paid,
+          ...(updatedOrderData || {}),
+          status: updatedOrderData?.status || newStatus,
+          table_number: updatedOrderData?.table_number ?? tableNumber ?? prev.table_number,
+          payment_method: updatedOrderData?.payment_method ?? pMethod ?? prev.payment_method,
+          payment_split: updatedOrderData?.payment_split !== undefined ? updatedOrderData.payment_split : (pSplit !== undefined ? pSplit : prev.payment_split),
+          is_paid: typeof updatedOrderData?.is_paid === 'boolean' ? updatedOrderData.is_paid : (newStatus === 'CLOSED' ? true : newStatus === 'CANCELLED' ? false : prev.is_paid),
+          items: Array.isArray(updatedOrderData?.items) ? updatedOrderData.items : prev.items,
         } : null);
       } else {
         toast.error(res.error || 'Failed to update order');
@@ -1464,6 +1467,8 @@ export default function AdminTablesPage() {
       {/* In-Tab POS Ordering Modal (flush to sidebar right edge; sidebar remains clickable) */}
       {posOrderTarget && typeof document !== 'undefined' && createPortal(
         <div
+          role="dialog"
+          aria-modal="true"
           className="tables-pos-modal-card"
           style={{
             position: 'fixed',
